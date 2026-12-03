@@ -1241,14 +1241,14 @@ export const appRouter = router({
     getPublicProfile: publicProcedure
       .input(z.object({ id: z.number() }))
       .query(async ({ input }) => {
+        // Antes devolvía la fila completa del asesor y de su usuario a cualquiera
+        // sin sesión: documento de identidad, creencias, correo, teléfono y el
+        // hash de la contraseña. Ahora responde lo mismo que el perfil público.
         const professional = await db.getProfessionalById(input.id);
-        if (!professional) throw new TRPCError({ code: "NOT_FOUND", message: "Professional not found" });
-        const user = await db.getUserById(professional.userId);
-        const reviews = await db.getProfessionalReviews(professional.id);
-        const avgRating = reviews.length > 0
-          ? reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length
-          : 0;
-        return { ...professional, user, reviews, avgRating };
+        if (!professional || professional.status !== "approved") {
+          throw new TRPCError({ code: "NOT_FOUND", message: "Professional not found" });
+        }
+        return await perfilPublicoAsesor(professional);
       }),
 
     updatePhoto: protectedProcedure

@@ -45,11 +45,17 @@ export function useAuth(options?: UseAuthOptions) {
     }
   }, [logoutMutation, utils]);
 
+  // Restos de la plantilla guardaban el perfil completo del usuario en el
+  // navegador. Nadie lo leía; solo dejaba datos personales en el equipo.
+  useEffect(() => {
+    try {
+      localStorage.removeItem("manus-runtime-user-info");
+    } catch {
+      // navegador sin almacenamiento disponible: no hay nada que borrar
+    }
+  }, []);
+
   const state = useMemo(() => {
-    localStorage.setItem(
-      "manus-runtime-user-info",
-      JSON.stringify(meQuery.data)
-    );
     return {
       user: meQuery.data ?? null,
       loading: meQuery.isLoading || logoutMutation.isPending,

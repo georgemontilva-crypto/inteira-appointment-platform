@@ -161,6 +161,17 @@ export async function upsertUser(user: InsertUser): Promise<void> {
   }
 }
 
+/**
+ * La columna `password` (hash bcrypt) solo la necesita el login por correo.
+ * Todo lo demás que lee usuarios termina, tarde o temprano, en una respuesta
+ * al navegador (auth.me, perfil), así que se quita aquí, en la fuente.
+ */
+function sinPassword<T extends Record<string, any> | undefined>(fila: T): T {
+  if (!fila) return fila;
+  const { password: _omitido, ...resto } = fila as any;
+  return resto as T;
+}
+
 export async function getUserByOpenId(openId: string) {
   const db = await getDb();
   if (!db) {
@@ -175,7 +186,7 @@ export async function getUserByOpenId(openId: string) {
         if (err) reject(err); else resolve(Array.isArray(results) ? results : []);
       });
     });
-    return rows.length > 0 ? rows[0] : undefined;
+    return rows.length > 0 ? sinPassword(rows[0]) : undefined;
   } catch (error) {
     console.error("[Database] getUserByOpenId error:", error);
     return undefined;
@@ -192,7 +203,7 @@ export async function getUserById(id: number) {
       [id],
       (err: any, results: any) => {
         if (err) reject(err);
-        else resolve(Array.isArray(results) ? results[0] : undefined);
+        else resolve(Array.isArray(results) ? sinPassword(results[0]) : undefined);
       }
     );
   });
@@ -1221,7 +1232,7 @@ export async function getProfessionalReviews(professionalId: number) {
   return new Promise<any[]>((resolve) => {
     client.execute(
       `SELECT r.*,
-        COALESCE(NULLIF(TRIM(u.name), ''), SUBSTRING_INDEX(u.email, '@', 1), CONCAT('Usuario #', r.userId)) AS userName,
+        COALESCE(NULLIF(TRIM(u.name), ''), 'Usuario') AS userName,
         u.profileImage AS userImage
        FROM reviews r
        LEFT JOIN users u ON r.userId = u.id
@@ -1497,7 +1508,7 @@ export async function getAdminUsers() {
         }
       );
     });
-    return rows;
+    return rows.map((r) => sinPassword(r));
   } catch (e: any) {
     console.error("[DB] getAdminUsers error:", e?.message);
     return [];
