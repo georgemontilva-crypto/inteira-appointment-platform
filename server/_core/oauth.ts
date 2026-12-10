@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { parse as parseCookieHeader } from "cookie";
-import { COOKIE_NAME, ONE_YEAR_MS } from "@shared/const";
+import { COOKIE_NAME, SESSION_MS } from "@shared/const";
 import type { Express, Request, Response } from "express";
 import * as db from "../db";
 import { getSessionCookieOptions } from "./cookies";
@@ -135,8 +135,8 @@ export function registerOAuthRoutes(app: Express) {
         const inst = await db.getDb();
         await new Promise<void>((resolve) => {
           (inst as any).$client.execute(
-            "UPDATE users SET password = NULL, emailUnverified = 0 WHERE email = ? AND emailUnverified = 1",
-            [userInfo.email],
+            "UPDATE users SET password = NULL, emailUnverified = 0, sessionsValidAfter = ? WHERE email = ? AND emailUnverified = 1",
+            [Math.floor(Date.now() / 1000), userInfo.email],
             () => resolve()
           );
         });
@@ -221,11 +221,11 @@ export function registerOAuthRoutes(app: Express) {
       // 4. Crear sesión JWT
       const sessionToken = await sdk.createSessionToken(`google:${userInfo.sub}`, {
         name: userInfo.name ?? userInfo.email,
-        expiresInMs: ONE_YEAR_MS,
+        expiresInMs: SESSION_MS,
       });
 
       const cookieOptions = getSessionCookieOptions(req);
-      res.cookie(COOKIE_NAME, sessionToken, { ...cookieOptions, maxAge: ONE_YEAR_MS });
+      res.cookie(COOKIE_NAME, sessionToken, { ...cookieOptions, maxAge: SESSION_MS });
       console.log("[Google OAuth] Cookie set, redirecting to:", destination);
       // (No se registran las cabeceras de respuesta: llevan la cookie de sesión.)
 

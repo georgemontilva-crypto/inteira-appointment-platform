@@ -1,3 +1,4 @@
+import LegacyDocCopies from "@/components/admin/LegacyDocCopies";
 import { PRICING } from "@/lib/pricing";
 import { AdminClinics } from "@/components/AdminClinics";
 import { AttendanceReviews } from "@/components/admin/AttendanceReviews";
@@ -370,6 +371,9 @@ function ApplicantProfile({ pro }: { pro: any }) {
     </div>
   );
 }
+
+/** Un documento se puede abrir si es una URL o una referencia privada del servidor. */
+const esEnlaceDoc = (v: string | null | undefined) => !!v && (v.startsWith("http") || v.startsWith("/api/files/"));
 
 export default function AdminDashboard() {
   const { user, isAuthenticated, loading } = useAuth();
@@ -2182,6 +2186,7 @@ export default function AdminDashboard() {
         {/* ══ TAB: OVERVIEW ══════════════════════════════════════════════════ */}
         {activeTab === "overview" && (
           <div className="space-y-6">
+            {isFullAdmin && <LegacyDocCopies />}
             <div className="grid md:grid-cols-3 gap-4">
               <Card className="border-border">
                 <CardContent className="p-5">
@@ -2510,7 +2515,7 @@ export default function AdminDashboard() {
                                 {pro.documentNationality}
                               </span>
                             )}
-                            {pro.licenseDocument && pro.licenseDocument.startsWith("http") && (
+                            {pro.licenseDocument && esEnlaceDoc(pro.licenseDocument) && (
                               <a href={pro.licenseDocument} target="_blank" rel="noopener noreferrer"
                                 className="flex items-center gap-1 text-xs text-primary border border-primary/30 rounded-lg px-2 py-1 hover:bg-primary/5">
                                 <FileText className="w-3 h-3" />
@@ -2518,7 +2523,7 @@ export default function AdminDashboard() {
                                 <ExternalLink className="w-3 h-3" />
                               </a>
                             )}
-                            {pro.identityDocUrl && pro.identityDocUrl.startsWith("http") && (
+                            {pro.identityDocUrl && esEnlaceDoc(pro.identityDocUrl) && (
                               <a href={pro.identityDocUrl} target="_blank" rel="noopener noreferrer"
                                 className="flex items-center gap-1 text-xs text-primary border border-primary/30 rounded-lg px-2 py-1 hover:bg-primary/5">
                                 <FileText className="w-3 h-3" />

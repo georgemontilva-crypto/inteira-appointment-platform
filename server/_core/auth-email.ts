@@ -1,7 +1,7 @@
 import { randomInt } from "node:crypto";
 import type { Request, Response } from "express";
 import { Router } from "express";
-import { COOKIE_NAME, ONE_YEAR_MS } from "@shared/const";
+import { COOKIE_NAME, SESSION_MS } from "@shared/const";
 import { ageFromBirthDate, MIN_AGE_YEARS } from "@shared/policies";
 import { getSessionCookieOptions } from "./cookies";
 import { sdk } from "./sdk";
@@ -37,11 +37,11 @@ emailAuthRouter.post("/login-password", async (req: Request, res: Response) => {
 
   const sessionToken = await sdk.createSessionToken(openId, {
     name: fullName,
-    expiresInMs: ONE_YEAR_MS,
+    expiresInMs: SESSION_MS,
   });
 
   const cookieOptions = getSessionCookieOptions(req);
-  res.cookie(COOKIE_NAME, sessionToken, { ...cookieOptions, maxAge: ONE_YEAR_MS });
+  res.cookie(COOKIE_NAME, sessionToken, { ...cookieOptions, maxAge: SESSION_MS });
 
   let destination = "/dashboard";
   if (user.role === "professional") destination = "/panel-profesional";
@@ -251,8 +251,9 @@ emailAuthRouter.post("/verify-otp", async (req: Request, res: Response) => {
   // contraseña pudo ponerla otra persona: se anula.
   await new Promise<void>((resolve) => {
     client.execute(
-      "UPDATE users SET password = NULL, emailUnverified = 0 WHERE email = ? AND emailUnverified = 1",
-      [email],
+      // También se anulan las sesiones abiertas con esa contraseña.
+      "UPDATE users SET password = NULL, emailUnverified = 0, sessionsValidAfter = ? WHERE email = ? AND emailUnverified = 1",
+      [Math.floor(Date.now() / 1000), email],
       () => resolve()
     );
   });
@@ -345,12 +346,12 @@ emailAuthRouter.post("/verify-otp", async (req: Request, res: Response) => {
   // Crear sesión JWT — mismo patrón que oauth.ts
   const sessionToken = await sdk.createSessionToken(openId, {
     name: fullName,
-    expiresInMs: ONE_YEAR_MS,
+    expiresInMs: SESSION_MS,
   });
 
   // Setear cookie — mismo patrón que oauth.ts
   const cookieOptions = getSessionCookieOptions(req);
-  res.cookie(COOKIE_NAME, sessionToken, { ...cookieOptions, maxAge: ONE_YEAR_MS });
+  res.cookie(COOKIE_NAME, sessionToken, { ...cookieOptions, maxAge: SESSION_MS });
 
   // Destino siempre determinado por el rol
   let destination = "/dashboard";

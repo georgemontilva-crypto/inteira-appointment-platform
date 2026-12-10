@@ -549,10 +549,10 @@ export default function RegisterProfessional({ embedded = false }: { embedded?: 
   // Si el envío falla después de subir, un reintento volvía a subir los mismos
   // archivos y gastaba el límite de subidas. Se recuerda lo ya subido.
   const uploadedUrls = useRef(new Map<File, string>());
-  const uploadOnce = async (file: File) => {
+  const uploadOnce = async (file: File, opciones: { privado?: boolean } = {}) => {
     const cached = uploadedUrls.current.get(file);
     if (cached) return cached;
-    const url = await uploadFile(file);
+    const url = await uploadFile(file, opciones);
     uploadedUrls.current.set(file, url);
     return url;
   };
@@ -652,8 +652,8 @@ export default function RegisterProfessional({ embedded = false }: { embedded?: 
     try {
       const profilePhotoUrl = await uploadOnce(profilePhoto);
       let professionalLicenseUrl: string | undefined;
-      if (professionalLicense) professionalLicenseUrl = await uploadOnce(professionalLicense);
-      const identityDocUrl = await uploadOnce(identityDoc);
+      if (professionalLicense) professionalLicenseUrl = await uploadOnce(professionalLicense, { privado: true });
+      const identityDocUrl = await uploadOnce(identityDoc, { privado: true });
       let certificationsUrl: string | undefined;
       if (certifications) certificationsUrl = await uploadOnce(certifications);
       const clinic = atiendePresencial ? await subirConsultorio(consultorio, uploadOnce) : undefined;

@@ -81,9 +81,10 @@ export function validarConsultorio(d: ClinicDraft): string | null {
 /** Sube lo que falte y devuelve lo que espera el servidor. */
 export async function subirConsultorio(
   d: ClinicDraft,
-  subir: (f: File) => Promise<string>
+  subir: (f: File, opciones?: { privado?: boolean }) => Promise<string>
 ) {
-  const aUrl = async (x: ArchivoOUrl | null) => (x == null ? null : typeof x === "string" ? x : subir(x));
+  const aUrl = async (x: ArchivoOUrl | null, privado = false) =>
+    x == null ? null : typeof x === "string" ? x : subir(x, { privado });
   const photos: string[] = [];
   for (const p of d.photos) {
     const url = await aUrl(p);
@@ -96,8 +97,9 @@ export async function subirConsultorio(
     state: d.state.trim() || undefined,
     city: d.city.trim() || undefined,
     photos,
-    addressProofUrl: (await aUrl(d.addressProof)) as string,
-    sanitaryLicenseUrl: d.noLicenseRequired ? null : await aUrl(d.sanitaryLicense),
+    // Comprobante y licencia son documentos privados; las fotos, públicas.
+    addressProofUrl: (await aUrl(d.addressProof, true)) as string,
+    sanitaryLicenseUrl: d.noLicenseRequired ? null : await aUrl(d.sanitaryLicense, true),
     noLicenseRequired: d.noLicenseRequired,
   };
 }

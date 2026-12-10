@@ -12,6 +12,11 @@ export const ENV = {
   r2SecretAccessKey: process.env.R2_SECRET_ACCESS_KEY ?? "",
   r2BucketName: process.env.R2_BUCKET_NAME ?? "inteira-media",
   r2PublicUrl: process.env.R2_PUBLIC_URL ?? "",
+  // Bucket SIN acceso público para documentos de identidad y comprobantes.
+  // Si no se define, se usa el mismo bucket con claves que nunca salen del servidor.
+  r2PrivateBucketName: process.env.R2_PRIVATE_BUCKET_NAME ?? "",
+  // Solo para pruebas locales con un servidor compatible con S3.
+  r2Endpoint: process.env.R2_ENDPOINT ?? "",
   resendApiKey: process.env.RESEND_API_KEY ?? "",
   fromEmail: process.env.FROM_EMAIL ?? "Inteira <noreply@inteira.mx>",
 };

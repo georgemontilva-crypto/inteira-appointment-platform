@@ -14,6 +14,7 @@ import { serveStatic, setupVite } from "./vite";
 import { expireTimedOutBatches } from "../credits";
 import { retryPendingPayments } from "../paymentProcessor";
 import { storagePut } from "../storage";
+import { ensurePrivateFilesTable, migrateLegacyDocuments, registerPrivateFileRoutes, savePrivateFile, sniffMime } from "../privateFiles";
 import { runAttendanceCron } from "../attendanceCron";
 import { registerStripeRoutes } from "../stripe";
 import { sdk } from "./sdk";
@@ -436,22 +437,30 @@ async function runStartupMigrations() {
       );
     });
 
-    // ── Seed: ensure admin roles ──────────────────────────────────────────────
+    // ── Administradores iniciales ────────────────────────────────────────────
+    // Antes había correos fijos en el código que volvían a ser admin en cada
+    // arranque (aunque se les quitara el rol desde el panel). Ahora los
+    // administradores se gestionan desde el panel; ADMIN_EMAILS (opcional,
+    // separados por coma) sirve solo para dar de alta al primero o recuperar
+    // el acceso, y nunca promueve una cuenta cuyo correo no esté verificado.
     try {
-      await db.execute(
-        "UPDATE `users` SET `role` = 'admin' WHERE `email` = 'marketingdedsm@gmail.com' AND `role` != 'admin' AND `emailUnverified` = 0"
-      );
-      console.log("[Migration] Admin role ensured for marketingdedsm@gmail.com");
+      const iniciales = (process.env.ADMIN_EMAILS ?? "")
+        .split(",").map((e) => e.trim().toLowerCase()).filter((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e));
+      for (const correo of iniciales) {
+        await new Promise<void>((resolve) => {
+          (db as any).$client.execute(
+            "UPDATE `users` SET `role` = 'admin' WHERE LOWER(`email`) = ? AND `role` != 'admin' AND `emailUnverified` = 0",
+            [correo],
+            (err: any, r: any) => {
+              if (err) console.warn("[Admin] No se pudo aplicar ADMIN_EMAILS:", err?.message);
+              else if (r?.affectedRows > 0) console.log("[Admin] Rol de administrador asignado por ADMIN_EMAILS");
+              resolve();
+            }
+          );
+        });
+      }
     } catch (adminErr: any) {
-      console.warn("[Migration] Could not set admin role:", adminErr?.message);
-    }
-    try {
-      await db.execute(
-        "UPDATE `users` SET `role` = 'admin' WHERE `email` = 'Adm@inteira.mx' AND `role` != 'admin' AND `emailUnverified` = 0"
-      );
-      console.log("[Migration] Admin role ensured for Adm@inteira.mx");
-    } catch (adminErr: any) {
-      console.warn("[Migration] Could not set admin role for Adm@inteira.mx:", adminErr?.message);
+      console.warn("[Admin] ADMIN_EMAILS:", adminErr?.message);
     }
 
     // Ensure specialties.icon column exists
@@ -580,30 +589,6 @@ async function runStartupMigrations() {
       console.warn("[Migration] Could not add/backfill specialties.slug column:", e?.message);
     }
 
-    // ── Seed: créditos de prueba a marketingdedsm — solo si NUNCA ha tenido un batch admin_grant ──
-    try {
-      const client = (db as any).$client;
-      await new Promise<void>((resolve) => {
-        client.execute(
-          `INSERT INTO creditBatches (userId, amount, remaining, reservedAmount, source, expiresAt, createdAt, updatedAt)
-           SELECT u.id, 2000, 2000, 0, 'admin_grant', DATE_ADD(NOW(), INTERVAL 60 DAY), NOW(), NOW()
-           FROM users u
-           WHERE u.email = 'marketingdedsm@gmail.com'
-             AND NOT EXISTS (
-               SELECT 1 FROM creditBatches cb WHERE cb.userId = u.id AND cb.source = 'admin_grant'
-             )`,
-          [],
-          (err: any, result: any) => {
-            if (err) console.warn("[Migration] seed credits marketingdedsm:", err?.message);
-            else if (result?.affectedRows > 0) console.log("[Migration] 2000 créditos de prueba agregados a marketingdedsm");
-            else console.log("[Migration] marketingdedsm ya tiene admin_grant, skipping");
-            resolve();
-          }
-        );
-      });
-    } catch (e: any) {
-      console.error("[Migration] Could not seed test credits:", e?.message);
-    }
 
     // (Se quitó un 'ajuste de una sola vez' que en realidad corría en cada
     // arranque y le pagaba al asesor cualquier cita 'no-show' sin ganancia
@@ -970,6 +955,14 @@ async function runStartupMigrations() {
     // asesores). Se limpia la primera vez que el dueño del correo entra con
     // código o con Google.
     await db.execute("ALTER TABLE `users` ADD COLUMN `emailUnverified` TINYINT(1) NOT NULL DEFAULT 0").catch(() => {});
+    // Segundos (epoch). Toda sesión emitida antes de este momento queda anulada.
+    await db.execute("ALTER TABLE `users` ADD COLUMN `sessionsValidAfter` BIGINT NULL").catch(() => {});
+    await ensurePrivateFilesTable().catch((e: any) => console.warn("[Migration] privateFiles:", e?.message));
+    // Los documentos que ya estaban con URL pública se pasan a privado en
+    // segundo plano, sin frenar el arranque. No borra los originales.
+    setTimeout(() => {
+      migrateLegacyDocuments().catch((e: any) => console.warn("[Documentos] migración:", e?.message));
+    }, 15_000);
     // Membresía cancelada por la persona: conserva sus créditos, deja el precio de miembro.
     await db.execute("ALTER TABLE `creditBatches` ADD COLUMN `membershipCanceledAt` DATETIME NULL").catch(() => {});
     // Reseñas que el sistema escribía solo (5 estrellas) al cerrar una cita
@@ -1247,6 +1240,8 @@ async function startServer() {
   // Email OTP auth routes: /api/auth/email/request-otp, /api/auth/email/verify-otp
   app.use("/api/auth/email", emailAuthRouter);
 
+  registerPrivateFileRoutes(app);
+
   // ─── File upload: professional profile photo / documents ────────────────────
   app.post("/api/upload/professional-photo", async (req, res) => {
     try {
@@ -1291,15 +1286,15 @@ async function startServer() {
       }
       // El tipo lo declara quien sube: se comprueba contra el contenido real
       // para que no se pueda guardar HTML u otro archivo con etiqueta de imagen.
-      const firma = buffer.subarray(0, 12);
-      const tipoReal =
-        firma[0] === 0xff && firma[1] === 0xd8 && firma[2] === 0xff ? "image/jpeg"
-        : firma.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) ? "image/png"
-        : firma.subarray(0, 4).toString("latin1") === "RIFF" && firma.subarray(8, 12).toString("latin1") === "WEBP" ? "image/webp"
-        : firma.subarray(0, 5).toString("latin1") === "%PDF-" ? "application/pdf"
-        : null;
-      if (tipoReal !== mimeType) {
+      if (sniffMime(buffer) !== mimeType) {
         return res.status(400).json({ error: "El archivo no corresponde al tipo indicado. Sube una imagen JPG, PNG o WebP, o un PDF." });
+      }
+
+      // Documentos de identidad, cédulas y comprobantes: privados. No reciben
+      // URL pública; solo los abre quien los subió o un administrador.
+      if ((req.body as any).kind === "document") {
+        const ref = await savePrivateFile(buffer, mimeType, user?.id ?? null);
+        return res.json({ url: ref });
       }
 
       const ext = mimeType.split("/")[1] ?? "jpg";

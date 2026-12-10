@@ -1,7 +1,13 @@
 import { modalidadesEfectivas, etiquetaModalidad } from "./modalidad";
 import { randomBytes } from "crypto";
 import bcrypt from "bcryptjs";
-import { COOKIE_NAME } from "@shared/const";
+import { COOKIE_NAME, SESSION_MS } from "@shared/const";
+import { sdk, revokeAllSessions } from "./_core/sdk";
+import { claimPrivateFiles, countLegacyPublicCopies, isPrivateFileRef, purgeLegacyPublicCopies } from "./privateFiles";
+
+/** Documento: una referencia privada (/api/files/…) o, en registros antiguos, una URL. */
+const docRef = (mensaje = "Documento inválido") =>
+  z.string().max(500).refine((v) => isPrivateFileRef(v) || z.string().url().safeParse(v).success, { message: mensaje });
 import { ageFromBirthDate, MIN_AGE_YEARS } from "@shared/policies";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
@@ -62,7 +68,7 @@ const professionalRegistrationSchema = z.object({
   hourlyRate: z.string().max(20).optional(),
   profilePhoto: z.string().url().max(500).optional(),
   fullName: z.string().max(100).optional(),           // nombre completo del profesional
-  identityDocUrl: z.string().url().max(500).optional(),
+  identityDocUrl: docRef().optional(),
   documentNationality: z.string().max(100).optional(),
 
   // ── Ubicación de residencia ──
@@ -85,8 +91,8 @@ const professionalRegistrationSchema = z.object({
       state: z.string().max(120).optional(),
       country: z.string().length(2).optional(),
       photos: z.array(z.string().url()).min(3).max(10),
-      addressProofUrl: z.string().url(),
-      sanitaryLicenseUrl: z.string().url().optional().nullable(),
+      addressProofUrl: docRef(),
+      sanitaryLicenseUrl: docRef().optional().nullable(),
       noLicenseRequired: z.boolean().default(false),
     })
     .optional(),
@@ -380,6 +386,21 @@ export const appRouter = router({
       return {
         success: true,
       } as const;
+    }),
+
+    /**
+     * Cierra la sesión en todos los demás dispositivos: anula toda sesión
+     * emitida hasta ahora y deja una nueva solo en este navegador. Es la
+     * salida si alguien perdió un teléfono o sospecha que usan su cuenta.
+     */
+    logoutOtherDevices: protectedProcedure.mutation(async ({ ctx }) => {
+      await revokeAllSessions(ctx.user.id);
+      const token = await sdk.createSessionToken(ctx.user.openId, {
+        name: ctx.user.name || ctx.user.email || "Usuario",
+        expiresInMs: SESSION_MS,
+      });
+      ctx.res.cookie(COOKIE_NAME, token, { ...getSessionCookieOptions(ctx.req), maxAge: SESSION_MS });
+      return { success: true } as const;
     }),
   }),
 
@@ -970,6 +991,11 @@ export const appRouter = router({
         await guardarConsultorioDeRegistro(userId, input).catch((e: any) =>
           console.error("[registerNew] consultorio:", e?.message)
         );
+        // Los documentos se subieron antes de existir la cuenta: ahora son suyos.
+        await claimPrivateFiles(
+          [input.identityDocUrl, input.licenseDocument, input.clinic?.addressProofUrl, input.clinic?.sanitaryLicenseUrl],
+          userId
+        ).catch((e: any) => console.error("[registerNew] documentos:", e?.message));
 
         // Notify admin + send confirmation to specialist (fire and forget)
         setImmediate(async () => {
@@ -1190,8 +1216,8 @@ export const appRouter = router({
           state: z.string().max(120).optional(),
           country: z.string().length(2).optional(),
           photos: z.array(z.string().url()).min(3, "Sube al menos 3 fotos del consultorio").max(10),
-          addressProofUrl: z.string().url({ message: "Falta el comprobante de domicilio" }),
-          sanitaryLicenseUrl: z.string().url().optional().nullable(),
+          addressProofUrl: docRef("Falta el comprobante de domicilio"),
+          sanitaryLicenseUrl: docRef().optional().nullable(),
           noLicenseRequired: z.boolean().default(false),
         })
       )
@@ -2470,44 +2496,6 @@ export const appRouter = router({
         return { success: true };
       }),
 
-    // ── TEMPORAL — remover después ───────────────────────────────────────
-    getRecentAppointmentsByProfessional: protectedProcedure
-      .input(z.object({ name: z.string() }))
-      .query(async ({ ctx, input }) => {
-        if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN" });
-        const dbInstance = await db.getDb();
-        if (!dbInstance) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
-        const client = (dbInstance as any).$client;
-        const sql = `
-          SELECT
-            a.id,
-            a.appointmentDate,
-            a.status,
-            a.videoCallLink,
-            a.videoCallType,
-            a.durationMinutes,
-            a.notes,
-            a.createdAt,
-            u.name  AS userName,
-            u.email AS userEmail,
-            pu.name AS professionalName
-          FROM appointments a
-          LEFT JOIN professionals p  ON a.professionalId = p.id
-          LEFT JOIN users pu         ON p.userId = pu.id
-          LEFT JOIN users u          ON a.userId  = u.id
-          WHERE pu.name LIKE ?
-          ORDER BY a.appointmentDate DESC
-          LIMIT 5
-        `;
-        const rows = await new Promise<any[]>((resolve, reject) => {
-          client.execute(sql, [`%${input.name}%`], (err: any, results: any) => {
-            if (err) reject(err);
-            else resolve(Array.isArray(results) ? results : []);
-          });
-        });
-        return rows;
-      }),
-
     searchAppointments: protectedProcedure
       .input(z.object({
         search: z.string().optional(),
@@ -2657,36 +2645,16 @@ export const appRouter = router({
         return { success: true };
       }),
 
-    // ── DIAGNÓSTICO TEMPORAL — remover después ────────────────────────────
-    diagnoseCreditBatches: protectedProcedure.query(async ({ ctx }) => {
-      if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN" });
-      const dbInstance = await db.getDb();
-      if (!dbInstance) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
-      const client = (dbInstance as any).$client;
-
-      console.log("[diagnoseCreditBatches] iniciando query");
-
-      const batches = await new Promise<any[]>((resolve, reject) => {
-        client.execute(`
-          SELECT cb.id, cb.userId, cb.amount, cb.remaining, cb.source, cb.createdAt,
-                 u.email, u.name, u.createdAt as userCreatedAt
-          FROM creditBatches cb
-          JOIN users u ON u.id = cb.userId
-          ORDER BY cb.createdAt DESC LIMIT 30
-        `, [], (err: any, results: any) => {
-          if (err) {
-            console.error("[diagnoseCreditBatches] error:", err?.message);
-            reject(err);
-          } else {
-            console.log("[diagnoseCreditBatches] results type:", typeof results, Array.isArray(results), JSON.stringify(results)?.slice(0, 300));
-            const rows = Array.isArray(results) ? results : (results?.rows ?? []);
-            resolve(rows);
-          }
-        });
-      });
-
-      console.log("[diagnoseCreditBatches] batches encontrados:", batches.length, JSON.stringify(batches[0]));
-      return { batches };
+    // ── Copias públicas antiguas de documentos ────────────────────────────
+    // Los documentos ya se sirven en privado; esto cuenta (y, si un admin lo
+    // confirma, borra) los originales que quedaron con enlace público.
+    getLegacyDocCopies: protectedProcedure.query(async ({ ctx }) => {
+      requireFullAdmin(ctx);
+      return { count: await countLegacyPublicCopies() };
+    }),
+    purgeLegacyDocCopies: protectedProcedure.mutation(async ({ ctx }) => {
+      requireFullAdmin(ctx);
+      return await purgeLegacyPublicCopies();
     }),
 
     // ── Cron Jobs ─────────────────────────────────────────────────────────

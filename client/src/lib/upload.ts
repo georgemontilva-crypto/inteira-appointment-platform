@@ -10,7 +10,11 @@ export const MAX_DOC_BYTES = 10 * 1024 * 1024;
 
 const prettySize = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 
-export async function uploadFile(file: File): Promise<string> {
+/**
+ * `privado: true` para documentos de identidad, cédulas y comprobantes: se
+ * guardan sin enlace público y solo los abre quien los subió o un admin.
+ */
+export async function uploadFile(file: File, opciones: { privado?: boolean } = {}): Promise<string> {
   const base64 = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
@@ -35,7 +39,12 @@ export async function uploadFile(file: File): Promise<string> {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       credentials: "include",
-      body: JSON.stringify({ base64, mimeType: file.type, fileName: file.name }),
+      body: JSON.stringify({
+        base64,
+        mimeType: file.type,
+        fileName: file.name,
+        ...(opciones.privado ? { kind: "document" } : {}),
+      }),
     });
   } catch {
     throw new Error(

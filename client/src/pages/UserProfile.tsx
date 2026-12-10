@@ -14,6 +14,10 @@ export default function UserProfile() {
   const { isAuthenticated, loading, refresh } = useAuth();
   const utils = trpc.useUtils();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const logoutOthers = trpc.auth.logoutOtherDevices.useMutation({
+    onSuccess: () => toast.success("Listo", { description: "Cerramos tu sesión en los demás dispositivos." }),
+    onError: () => toast.error("No se pudo cerrar las demás sesiones. Inténtalo de nuevo."),
+  });
 
   const { data: profile, isLoading: loadingProfile } = trpc.user.getProfile.useQuery(
     undefined,
@@ -396,6 +400,27 @@ export default function UserProfile() {
               </Link>
           </div>
         )}
+
+        {/* ── Seguridad ── */}
+        <div className="bg-white border border-gray-200 rounded-2xl p-5">
+          <div className="flex items-center gap-2 mb-3">
+            <Shield className="w-4 h-4 text-[#5B6A57]" />
+            <h2 className="text-sm font-semibold text-gray-800">Seguridad</h2>
+          </div>
+          <div className="flex items-center justify-between gap-4 flex-wrap">
+            <p className="text-sm text-gray-500 max-w-md">
+              Si perdiste un dispositivo o crees que alguien más entró a tu cuenta, cierra la sesión en todos
+              los demás. En este seguirás conectado.
+            </p>
+            <button
+              onClick={() => logoutOthers.mutate()}
+              disabled={logoutOthers.isPending}
+              className="px-4 py-2 rounded-xl border border-gray-300 text-gray-700 text-sm hover:bg-gray-50 disabled:opacity-60 transition-colors whitespace-nowrap"
+            >
+              {logoutOthers.isPending ? "Cerrando…" : "Cerrar las demás sesiones"}
+            </button>
+          </div>
+        </div>
 
         {/* ── Danger zone ── */}
         <div className="bg-white border border-red-100 rounded-2xl p-5">

@@ -10,6 +10,7 @@ import {
   datetime,
   longtext,
   json,
+  bigint,
 } from "drizzle-orm/mysql-core";
 
 /**
@@ -108,6 +109,8 @@ export const professionals = mysqlTable("professionals", {
   acceptedTermsAt: timestamp("acceptedTermsAt"),
   // 1 = cuenta creada con contraseña sin haber comprobado el correo.
   emailUnverified: boolean("emailUnverified").default(false).notNull(),
+  /** Epoch en segundos: las sesiones emitidas antes quedan anuladas. */
+  sessionsValidAfter: bigint("sessionsValidAfter", { mode: "number" }),
 
   // ── Creencias y comunidad ─────────────────────────────────────────────────
   // Bloque opcional y privado. NO se muestra en el perfil público y, según la
