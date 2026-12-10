@@ -3,6 +3,14 @@ import type { Readable } from "node:stream";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { ENV } from './_core/env';
 
+// Las versiones recientes del SDK añaden sumas de comprobación que no todos
+// los servicios compatibles con S3 aceptan igual. Se calculan solo cuando la
+// operación las exige, la opción más compatible.
+const R2_COMPAT = {
+  requestChecksumCalculation: "WHEN_REQUIRED",
+  responseChecksumValidation: "WHEN_REQUIRED",
+} as const;
+
 function getR2Client(): S3Client {
   const accountId = ENV.r2AccountId;
   const accessKeyId = ENV.r2AccessKeyId;
@@ -14,10 +22,50 @@ function getR2Client(): S3Client {
 
   return new S3Client({
     region: "auto",
+    ...R2_COMPAT,
     endpoint: ENV.r2Endpoint || `https://${accountId}.r2.cloudflarestorage.com`,
     forcePathStyle: !!ENV.r2Endpoint,
     credentials: { accessKeyId, secretAccessKey },
   });
+}
+
+// ─── Almacenamiento público: el actual y, durante una mudanza, el nuevo ───────
+
+export type PublicStore = { client: S3Client; bucket: string; publicUrl: string };
+
+export function oldPublicStore(): PublicStore {
+  return {
+    client: getR2Client(),
+    bucket: ENV.r2BucketName ?? "inteira-media",
+    publicUrl: (ENV.r2PublicUrl ?? "").replace(/\/+$/, ""),
+  };
+}
+
+/** El destino de la mudanza, o null si no están las cinco variables R2_NEW_*. */
+export function newPublicStore(): PublicStore | null {
+  const { r2NewAccountId: a, r2NewAccessKeyId: k, r2NewSecretAccessKey: s, r2NewBucketName: b, r2NewPublicUrl: u } = ENV;
+  if (!(a && k && s && b && u)) return null;
+  return {
+    bucket: b,
+    publicUrl: u.replace(/\/+$/, ""),
+    client: new S3Client({
+      region: "auto",
+      ...R2_COMPAT,
+      endpoint: ENV.r2Endpoint || `https://${a}.r2.cloudflarestorage.com`,
+      forcePathStyle: !!ENV.r2Endpoint,
+      credentials: { accessKeyId: k, secretAccessKey: s },
+    }),
+  };
+}
+
+// Tras "cambiar al almacenamiento nuevo" las subidas van al destino. El
+// interruptor se guarda en la base y se carga al arrancar.
+let switchedToNew = false;
+export function setStorageSwitched(v: boolean): void { switchedToNew = v; }
+export function isStorageSwitched(): boolean { return switchedToNew && !!newPublicStore(); }
+
+function activePublicStore(): PublicStore {
+  return (switchedToNew && newPublicStore()) || oldPublicStore();
 }
 
 export async function storagePut(
@@ -25,10 +73,7 @@ export async function storagePut(
   data: Buffer | Uint8Array | string,
   contentType = "application/octet-stream"
 ): Promise<{ key: string; url: string }> {
-  const client = getR2Client();
-  const bucket = ENV.r2BucketName ?? "inteira-media";
-  const publicUrl = ENV.r2PublicUrl;
-
+  const { client, bucket, publicUrl } = activePublicStore();
   const body = typeof data === "string" ? Buffer.from(data, "base64") : data;
 
   await client.send(new PutObjectCommand({
@@ -39,19 +84,17 @@ export async function storagePut(
   }));
 
   const url = publicUrl
-    ? `${publicUrl.replace(/\/+$/, "")}/${relKey}`
+    ? `${publicUrl}/${relKey}`
     : `https://${bucket}.r2.cloudflarestorage.com/${relKey}`;
 
   return { key: relKey, url };
 }
 
 export async function storageGet(relKey: string): Promise<{ key: string; url: string }> {
-  const client = getR2Client();
-  const bucket = ENV.r2BucketName ?? "inteira-media";
-  const publicUrl = ENV.r2PublicUrl;
+  const { client, bucket, publicUrl } = activePublicStore();
 
   if (publicUrl) {
-    return { key: relKey, url: `${publicUrl.replace(/\/+$/, "")}/${relKey}` };
+    return { key: relKey, url: `${publicUrl}/${relKey}` };
   }
 
   const url = await getSignedUrl(client, new GetObjectCommand({ Bucket: bucket, Key: relKey }), { expiresIn: 3600 });
@@ -100,6 +143,7 @@ function privateTarget(location: PrivateLocation): { client: S3Client; bucket: s
     bucket: sep.bucket,
     client: new S3Client({
       region: "auto",
+      ...R2_COMPAT,
       endpoint: ENV.r2Endpoint || `https://${ENV.r2PrivateAccountId}.r2.cloudflarestorage.com`,
       forcePathStyle: !!ENV.r2Endpoint,
       credentials: { accessKeyId: ENV.r2PrivateAccessKeyId, secretAccessKey: ENV.r2PrivateSecretAccessKey },

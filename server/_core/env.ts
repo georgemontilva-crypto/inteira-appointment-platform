@@ -20,6 +20,13 @@ export const ENV = {
   r2PrivateAccountId: process.env.R2_PRIVATE_ACCOUNT_ID ?? "",
   r2PrivateAccessKeyId: process.env.R2_PRIVATE_ACCESS_KEY_ID ?? "",
   r2PrivateSecretAccessKey: process.env.R2_PRIVATE_SECRET_ACCESS_KEY ?? "",
+  // Mudanza del almacenamiento público a otro bucket o cuenta. Se definen las
+  // cinco juntas; la copia y el cambio se lanzan desde el panel de admin.
+  r2NewAccountId: process.env.R2_NEW_ACCOUNT_ID ?? "",
+  r2NewAccessKeyId: process.env.R2_NEW_ACCESS_KEY_ID ?? "",
+  r2NewSecretAccessKey: process.env.R2_NEW_SECRET_ACCESS_KEY ?? "",
+  r2NewBucketName: process.env.R2_NEW_BUCKET_NAME ?? "",
+  r2NewPublicUrl: process.env.R2_NEW_PUBLIC_URL ?? "",
   // Solo para pruebas locales con un servidor compatible con S3.
   r2Endpoint: process.env.R2_ENDPOINT ?? "",
   resendApiKey: process.env.RESEND_API_KEY ?? "",

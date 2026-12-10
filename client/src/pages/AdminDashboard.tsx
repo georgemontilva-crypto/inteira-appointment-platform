@@ -1,4 +1,5 @@
 import LegacyDocCopies from "@/components/admin/LegacyDocCopies";
+import StorageMigration from "@/components/admin/StorageMigration";
 import { PRICING } from "@/lib/pricing";
 import { AdminClinics } from "@/components/AdminClinics";
 import { AttendanceReviews } from "@/components/admin/AttendanceReviews";
@@ -2187,6 +2188,7 @@ export default function AdminDashboard() {
         {activeTab === "overview" && (
           <div className="space-y-6">
             {isFullAdmin && <LegacyDocCopies />}
+            {isFullAdmin && <StorageMigration />}
             <div className="grid md:grid-cols-3 gap-4">
               <Card className="border-border">
                 <CardContent className="p-5">

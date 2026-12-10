@@ -3,6 +3,7 @@ import { randomBytes } from "crypto";
 import bcrypt from "bcryptjs";
 import { COOKIE_NAME, SESSION_MS } from "@shared/const";
 import { sdk, revokeAllSessions } from "./_core/sdk";
+import { getStorageMigrationStatus, startStorageCopy, startStorageSwitch } from "./storageMigration";
 import { claimPrivateFiles, countLegacyPublicCopies, isPrivateFileRef, purgeLegacyPublicCopies } from "./privateFiles";
 
 /** Documento: una referencia privada (/api/files/…) o, en registros antiguos, una URL. */
@@ -2655,6 +2656,22 @@ export const appRouter = router({
     purgeLegacyDocCopies: protectedProcedure.mutation(async ({ ctx }) => {
       requireFullAdmin(ctx);
       return await purgeLegacyPublicCopies();
+    }),
+
+    // ── Mudanza del almacenamiento público a otro bucket ──────────────────
+    getStorageMigration: protectedProcedure.query(({ ctx }) => {
+      requireFullAdmin(ctx);
+      return getStorageMigrationStatus();
+    }),
+    startStorageCopy: protectedProcedure.mutation(({ ctx }) => {
+      requireFullAdmin(ctx);
+      try { startStorageCopy(); } catch (e: any) { throw new TRPCError({ code: "BAD_REQUEST", message: e?.message ?? "No se pudo iniciar la copia" }); }
+      return getStorageMigrationStatus();
+    }),
+    switchStorage: protectedProcedure.mutation(({ ctx }) => {
+      requireFullAdmin(ctx);
+      try { startStorageSwitch(); } catch (e: any) { throw new TRPCError({ code: "BAD_REQUEST", message: e?.message ?? "No se pudo iniciar el cambio" }); }
+      return getStorageMigrationStatus();
     }),
 
     // ── Cron Jobs ─────────────────────────────────────────────────────────

@@ -14,6 +14,7 @@ import { serveStatic, setupVite } from "./vite";
 import { expireTimedOutBatches } from "../credits";
 import { retryPendingPayments } from "../paymentProcessor";
 import { storagePut } from "../storage";
+import { loadStorageSwitch } from "../storageMigration";
 import { ensurePrivateFilesTable, migrateLegacyDocuments, registerPrivateFileRoutes, relocatePrivateFiles, savePrivateFile, sniffMime } from "../privateFiles";
 import { runAttendanceCron } from "../attendanceCron";
 import { registerStripeRoutes } from "../stripe";
@@ -1094,6 +1095,7 @@ async function runStartupMigrations() {
       )
     `).catch(() => {});
     console.log("[Migration] siteConfig table ready");
+    await loadStorageSwitch().catch((e: any) => console.warn("[Almacenamiento] interruptor:", e?.message));
 
     // Ensure eventBanners table exists
     await db.execute(`
