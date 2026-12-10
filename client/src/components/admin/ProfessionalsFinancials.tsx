@@ -281,16 +281,18 @@ export function ProfessionalsFinancials() {
             Sesiones, lo que gana cada profesional y lo que factura la plataforma.
           </p>
         </div>
-        <div className="flex items-end gap-2">
+        {/* En el teléfono: las dos fechas en una fila y el botón debajo, a lo
+            ancho. Con anchos fijos la fila se salía de la pantalla. */}
+        <div className="grid grid-cols-2 gap-2 w-full sm:w-auto sm:flex sm:items-end">
           <div>
             <Label className="text-[11px]">Desde</Label>
-            <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="h-9 w-[150px]" />
+            <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="h-9 w-full sm:w-[150px]" />
           </div>
           <div>
             <Label className="text-[11px]">Hasta</Label>
-            <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="h-9 w-[150px]" />
+            <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="h-9 w-full sm:w-[150px]" />
           </div>
-          <Button variant="outline" size="sm" className="h-9" onClick={exportCsv} disabled={!rows?.length}>
+          <Button variant="outline" size="sm" className="h-9 col-span-2 sm:col-span-1" onClick={exportCsv} disabled={!rows?.length}>
             <Download className="w-4 h-4 mr-1.5" />
             CSV
           </Button>
@@ -493,16 +495,16 @@ export function ProfessionalHistoryModal({
             <h3 className="font-bold text-lg">{name}</h3>
             <p className="text-sm text-muted-foreground">Historial de citas y ganancias</p>
           </div>
-          <div className="flex items-end gap-2">
+          <div className="grid grid-cols-2 gap-2 w-full sm:w-auto sm:flex sm:items-end">
             <div>
               <Label className="text-[11px]">Desde</Label>
-              <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="h-9 w-[140px]" />
+              <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="h-9 w-full sm:w-[140px]" />
             </div>
             <div>
               <Label className="text-[11px]">Hasta</Label>
-              <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="h-9 w-[140px]" />
+              <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="h-9 w-full sm:w-[140px]" />
             </div>
-            <Button variant="ghost" size="sm" className="h-9" onClick={onClose}>Cerrar</Button>
+            <Button variant="ghost" size="sm" className="h-9 col-span-2 sm:col-span-1" onClick={onClose}>Cerrar</Button>
           </div>
         </div>
 

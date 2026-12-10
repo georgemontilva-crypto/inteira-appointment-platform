@@ -298,16 +298,23 @@
   height: 100dvh;
 }
 
-/* El campo de fecha de iOS trae un ancho mínimo propio y se salía de su
-   contenedor; así respeta el ancho y alinea el texto como los demás campos. */
-input[type="date"].date-field {
+/* Los campos de fecha y hora de iOS traen un ancho mínimo propio y se salen
+   de su contenedor; así respetan el ancho que les da el diseño, en toda la app. */
+input[type="date"],
+input[type="time"],
+input[type="datetime-local"],
+input[type="month"] {
   -webkit-appearance: none;
   appearance: none;
   min-width: 0;
+  max-width: 100%;
   box-sizing: border-box;
 }
-input[type="date"].date-field::-webkit-date-and-time-value {
+input[type="date"]::-webkit-date-and-time-value,
+input[type="time"]::-webkit-date-and-time-value,
+input[type="datetime-local"]::-webkit-date-and-time-value {
   text-align: left;
+  min-height: 1.2em;
 }
 
 html, body {

@@ -594,7 +594,8 @@ export default function DashboardLayout({ children, title, subtitle, headerRight
         </aside>
 
         {/* MAIN CONTENT */}
-        <main className="flex-1 overflow-y-auto min-w-0 overscroll-contain">
+        {/* overflow-x-hidden: ninguna pantalla puede desplazarse de lado. */}
+        <main className="flex-1 overflow-y-auto overflow-x-hidden min-w-0 overscroll-contain">
           {(title || headerRight) && (
             <div className="bg-gradient-to-br from-[#3d4e3f] to-[#607562] px-6 py-5 relative overflow-hidden flex-shrink-0">
               <div className="absolute top-0 right-0 w-40 h-40 rounded-full pointer-events-none" style={{ background: "rgba(255,255,255,0.05)", transform: "translate(30%,-30%)" }} />
