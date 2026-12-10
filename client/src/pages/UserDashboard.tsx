@@ -243,7 +243,7 @@ export default function UserDashboard() {
       <div className="min-h-screen flex items-center justify-center bg-white">
         <Card className="max-w-sm w-full mx-4 shadow-sm border border-gray-100">
           <CardContent className="p-8 text-center space-y-4">
-            <div className="w-16 h-16 rounded-full bg-[#5B6A57] flex items-center justify-center mx-auto">
+            <div className="w-16 h-16 rounded-full bg-[#607562] flex items-center justify-center mx-auto">
               <User className="w-8 h-8 text-white" />
             </div>
             <h2 className="text-xl font-bold text-gray-900">Inicia sesión para continuar</h2>
@@ -251,7 +251,7 @@ export default function UserDashboard() {
               Accede a tu dashboard, citas y más.
             </p>
             <a href={getLoginUrl()}>
-              <Button className="w-full bg-[#5B6A57] text-white border-0 hover:bg-[#5B6A57]/90">
+              <Button className="w-full bg-[#607562] text-white border-0 hover:bg-[#607562]/90">
                 Iniciar sesión
               </Button>
             </a>
@@ -342,17 +342,17 @@ export default function UserDashboard() {
               <p className="text-xs text-gray-400 first-letter:uppercase mt-0.5">{todayFormatted}</p>
             </div>
             <div className="flex items-center gap-2 flex-shrink-0">
-              <div className="flex items-center gap-1.5 bg-[#5B6A57]/10 text-[#5B6A57] rounded-full px-3 py-1.5">
+              <div className="flex items-center gap-1.5 bg-[#607562]/10 text-[#607562] rounded-full px-3 py-1.5">
                 <Wallet className="w-3.5 h-3.5" />
                 <span className="text-sm font-bold">{creditBalance.toLocaleString("es-MX")}</span>
-                <span className="text-xs font-normal text-[#5B6A57]/70">créditos</span>
+                <span className="text-xs font-normal text-[#607562]/70">créditos</span>
               </div>
             </div>
           </div>
 
           {/* ACTIVE SESSION BANNER */}
           {activeSessionApt && (
-            <div className="flex items-center justify-between gap-3 bg-[#5B6A57] rounded-2xl px-4 py-3.5">
+            <div className="flex items-center justify-between gap-3 bg-[#607562] rounded-2xl px-4 py-3.5">
               <div className="flex items-center gap-3 min-w-0">
                 {(activeSessionApt as any).modality === "in_person" ? (
                   <MapPin className="w-5 h-5 text-white flex-shrink-0" />
@@ -368,7 +368,7 @@ export default function UserDashboard() {
               {/* Presencial: el código a la vista, que es lo que necesita al llegar */}
               {(activeSessionApt as any).modality === "in_person" ? (
                 (activeSessionApt as any).checkinCode && !(activeSessionApt as any).checkedInAt ? (
-                  <span className="flex-shrink-0 bg-white text-[#5B6A57] rounded-xl px-3 py-1.5 text-center">
+                  <span className="flex-shrink-0 bg-white text-[#607562] rounded-xl px-3 py-1.5 text-center">
                     <span className="block text-[9px] font-semibold uppercase tracking-wide">Código</span>
                     <span className="block text-base font-bold tracking-[0.25em] tabular-nums leading-tight">
                       {(activeSessionApt as any).checkinCode}
@@ -386,7 +386,7 @@ export default function UserDashboard() {
                   rel="noopener noreferrer"
                   className="flex-shrink-0"
                 >
-                  <span className="inline-block bg-white text-[#5B6A57] text-xs font-bold px-3.5 py-2 rounded-xl hover:bg-gray-50 transition-colors whitespace-nowrap cursor-pointer">
+                  <span className="inline-block bg-white text-[#607562] text-xs font-bold px-3.5 py-2 rounded-xl hover:bg-gray-50 transition-colors whitespace-nowrap cursor-pointer">
                     Unirse ahora
                   </span>
                 </a>
@@ -424,8 +424,8 @@ export default function UserDashboard() {
               {
                 label: "Esta semana",
                 value: upcomingThisWeek.length,
-                icon: <Calendar className="w-4 h-4 text-[#5B6A57]" />,
-                iconBg: "bg-[#5B6A57]/10",
+                icon: <Calendar className="w-4 h-4 text-[#607562]" />,
+                iconBg: "bg-[#607562]/10",
               },
               {
                 label: "Completadas",
@@ -462,7 +462,7 @@ export default function UserDashboard() {
                 <h2 className="text-sm font-bold text-gray-900">Próximas citas</h2>
                 <button
                   onClick={() => navigate("/citas")}
-                  className="flex items-center gap-0.5 text-xs text-[#5B6A57] font-medium hover:underline"
+                  className="flex items-center gap-0.5 text-xs text-[#607562] font-medium hover:underline"
                 >
                   Ver todas <ChevronRight className="w-3.5 h-3.5" />
                 </button>
@@ -476,13 +476,13 @@ export default function UserDashboard() {
                 </div>
               ) : upcomingAppointments.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-7 gap-2">
-                  <div className="w-10 h-10 rounded-2xl bg-[#5B6A57]/10 flex items-center justify-center">
-                    <Calendar className="w-5 h-5 text-[#5B6A57]" />
+                  <div className="w-10 h-10 rounded-2xl bg-[#607562]/10 flex items-center justify-center">
+                    <Calendar className="w-5 h-5 text-[#607562]" />
                   </div>
                   <p className="text-sm text-gray-500">No tienes citas próximas</p>
                   <button
                     onClick={() => navigate("/especialidades")}
-                    className="text-xs text-[#5B6A57] font-semibold hover:underline"
+                    className="text-xs text-[#607562] font-semibold hover:underline"
                   >
                     + Agendar ahora
                   </button>
@@ -505,7 +505,7 @@ export default function UserDashboard() {
                         key={a.id}
                         className="flex items-center gap-3 p-2.5 bg-gray-50 rounded-xl"
                       >
-                        <div className="w-9 h-9 rounded-xl bg-[#5B6A57] flex items-center justify-center text-white text-xs font-bold flex-shrink-0">
+                        <div className="w-9 h-9 rounded-xl bg-[#607562] flex items-center justify-center text-white text-xs font-bold flex-shrink-0">
                           {initials}
                         </div>
                         <div className="flex-1 min-w-0">
@@ -537,7 +537,7 @@ export default function UserDashboard() {
                 <h2 className="text-sm font-bold text-gray-900">Explorar especialidades</h2>
                 <button
                   onClick={() => navigate("/especialidades")}
-                  className="flex items-center gap-0.5 text-xs text-[#5B6A57] font-medium hover:underline"
+                  className="flex items-center gap-0.5 text-xs text-[#607562] font-medium hover:underline"
                 >
                   Ver todas <ChevronRight className="w-3.5 h-3.5" />
                 </button>
@@ -623,7 +623,7 @@ export default function UserDashboard() {
               </p>
               <StarRating value={rating} onChange={setRating} />
               <textarea
-                className="w-full mt-4 p-3 border border-gray-200 rounded-xl text-sm resize-none focus:outline-none focus:ring-2 focus:ring-[#5B6A57]/30"
+                className="w-full mt-4 p-3 border border-gray-200 rounded-xl text-sm resize-none focus:outline-none focus:ring-2 focus:ring-[#607562]/30"
                 rows={3}
                 placeholder="Comparte tu experiencia (opcional)"
                 value={ratingComment}
@@ -631,7 +631,7 @@ export default function UserDashboard() {
               />
               <Button
                 className="w-full mt-4 text-white border-0 hover:opacity-90"
-                style={{ backgroundColor: "#5B6A57" }}
+                style={{ backgroundColor: "#607562" }}
                 onClick={() => handleSubmitReview(apt)}
                 disabled={reviewMutation.isPending}
               >

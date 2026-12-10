@@ -100,7 +100,7 @@ export default function ProfessionalsList() {
             <div className="flex items-center gap-3 mb-0.5">
               <button
                 onClick={() => navigate("/especialidades")}
-                className="text-gray-400 hover:text-[#5B6A57] flex-shrink-0 transition-colors"
+                className="text-gray-400 hover:text-[#607562] flex-shrink-0 transition-colors"
               >
                 <ArrowLeft className="w-5 h-5" />
               </button>
@@ -148,7 +148,7 @@ export default function ProfessionalsList() {
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Buscar profesional..."
-                  className="w-full pl-9 pr-9 py-2.5 rounded-xl text-sm bg-white border border-gray-200 outline-none focus:ring-2 focus:ring-[#5B6A57]/20 focus:border-[#5B6A57]/40 transition-all"
+                  className="w-full pl-9 pr-9 py-2.5 rounded-xl text-sm bg-white border border-gray-200 outline-none focus:ring-2 focus:ring-[#607562]/20 focus:border-[#607562]/40 transition-all"
                 />
                 {searchQuery && (
                   <button
@@ -163,8 +163,8 @@ export default function ProfessionalsList() {
                 onClick={() => setShowFilters(!showFilters)}
                 className={`flex items-center gap-1.5 px-3.5 rounded-xl text-sm font-medium border transition-all flex-shrink-0 ${
                   hasActiveFilters
-                    ? "bg-[#5B6A57] text-white border-[#5B6A57]"
-                    : "bg-white border-gray-200 text-gray-600 hover:border-[#5B6A57] hover:text-[#5B6A57]"
+                    ? "bg-[#607562] text-white border-[#607562]"
+                    : "bg-white border-gray-200 text-gray-600 hover:border-[#607562] hover:text-[#607562]"
                 }`}
               >
                 <SlidersHorizontal className="w-4 h-4" />
@@ -202,8 +202,8 @@ export default function ProfessionalsList() {
                       onClick={() => setSortBy(opt.value)}
                       className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-all ${
                         sortBy === opt.value
-                          ? "bg-[#5B6A57] text-white border-[#5B6A57]"
-                          : "border-gray-300 text-gray-600 hover:border-[#5B6A57] bg-white"
+                          ? "bg-[#607562] text-white border-[#607562]"
+                          : "border-gray-300 text-gray-600 hover:border-[#607562] bg-white"
                       }`}
                     >
                       {opt.label}
@@ -249,7 +249,7 @@ export default function ProfessionalsList() {
               </p>
               {(searchQuery || hasActiveFilters) && (
                 <button
-                  className="mt-4 text-sm text-[#5B6A57] border border-[#5B6A57]/30 px-4 py-2 rounded-xl hover:bg-[#5B6A57]/5 transition-colors"
+                  className="mt-4 text-sm text-[#607562] border border-[#607562]/30 px-4 py-2 rounded-xl hover:bg-[#607562]/5 transition-colors"
                   onClick={() => { setSearchQuery(""); setOnlyAvailable(false); setSortBy("rating"); }}
                 >
                   Limpiar búsqueda
@@ -347,7 +347,7 @@ export default function ProfessionalsList() {
                           ${sessionCostByTier((pro as any).tier).toLocaleString("es-MX")} · {tierLabel((pro as any).tier)}
                         </span>
                         {(pro as any).offersInPerson && (
-                          <span className="flex items-center gap-1 text-xs font-medium text-[#5B6A57]">
+                          <span className="flex items-center gap-1 text-xs font-medium text-[#607562]">
                             <MapPin className="w-3.5 h-3.5" />
                             {(pro as any).modalityLabel}
                             {(pro as any).clinicCity ? ` · ${(pro as any).clinicCity}` : ""}
@@ -369,7 +369,7 @@ export default function ProfessionalsList() {
                           </button>
                         </Link>
                         <button
-                          className="flex-1 h-9 rounded-xl bg-[#5B6A57] hover:bg-[#3d4e3f] text-white text-xs font-medium transition-colors flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
+                          className="flex-1 h-9 rounded-xl bg-[#607562] hover:bg-[#3d4e3f] text-white text-xs font-medium transition-colors flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
                           disabled={!pro.isAvailable}
                           onClick={() => {
                             if (!pro.isAvailable) return;

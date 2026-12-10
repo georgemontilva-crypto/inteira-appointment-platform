@@ -119,10 +119,10 @@ export default function UserProfile() {
     return (
       <div className="min-h-screen flex items-center justify-center px-4">
         <div className="max-w-sm w-full bg-white rounded-2xl p-8 text-center space-y-4 border border-gray-100">
-          <User className="w-12 h-12 text-[#5B6A57] mx-auto" />
+          <User className="w-12 h-12 text-[#607562] mx-auto" />
           <h2 className="text-xl font-semibold text-gray-900">Inicia sesión para ver tu perfil</h2>
           <a href={getLoginUrl()}>
-            <button className="w-full bg-[#5B6A57] text-white rounded-xl py-2.5 text-sm font-medium hover:bg-[#4a5847] transition-colors">
+            <button className="w-full bg-[#607562] text-white rounded-xl py-2.5 text-sm font-medium hover:bg-[#516453] transition-colors">
               Iniciar sesión
             </button>
           </a>
@@ -160,7 +160,7 @@ export default function UserProfile() {
               <button
                 onClick={() => fileInputRef.current?.click()}
                 disabled={imgUploading}
-                className="absolute bottom-0 right-0 w-6 h-6 bg-[#5B6A57] rounded-full flex items-center justify-center border-2 border-white disabled:opacity-60 hover:bg-[#4a5847] transition-colors"
+                className="absolute bottom-0 right-0 w-6 h-6 bg-[#607562] rounded-full flex items-center justify-center border-2 border-white disabled:opacity-60 hover:bg-[#516453] transition-colors"
               >
                 {imgUploading ? (
                   <div className="w-2.5 h-2.5 border border-white border-t-transparent rounded-full animate-spin" />
@@ -183,7 +183,7 @@ export default function UserProfile() {
                 <h1 className="text-lg font-semibold text-gray-900 truncate">
                   {profile?.name ?? "Mi perfil"}
                 </h1>
-                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-[#5B6A57]/10 text-[#3d4e3f]">
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-[#607562]/10 text-[#3d4e3f]">
                   Cuenta verificada
                 </span>
               </div>
@@ -204,7 +204,7 @@ export default function UserProfile() {
             {/* Personal info */}
             <div className="bg-white border border-gray-100 rounded-2xl p-5">
               <h2 className="text-sm font-semibold text-gray-900 mb-4 flex items-center gap-2">
-                <User className="w-4 h-4 text-[#5B6A57]" />
+                <User className="w-4 h-4 text-[#607562]" />
                 Información personal
               </h2>
 
@@ -216,7 +216,7 @@ export default function UserProfile() {
                     value={name}
                     onChange={(e) => { setName(e.target.value); setIsDirty(true); }}
                     placeholder="Tu nombre completo"
-                    className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm outline-none focus:ring-2 focus:ring-[#5B6A57]/20 focus:border-[#5B6A57]/50 transition-all bg-white"
+                    className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm outline-none focus:ring-2 focus:ring-[#607562]/20 focus:border-[#607562]/50 transition-all bg-white"
                   />
                 </div>
 
@@ -239,7 +239,7 @@ export default function UserProfile() {
                       value={phone}
                       onChange={(e) => { setPhone(e.target.value); setIsDirty(true); }}
                       placeholder="+52 55 0000 0000"
-                      className="w-full pl-8 pr-3 py-2.5 rounded-xl border border-gray-200 text-sm outline-none focus:ring-2 focus:ring-[#5B6A57]/20 focus:border-[#5B6A57]/50 transition-all bg-white"
+                      className="w-full pl-8 pr-3 py-2.5 rounded-xl border border-gray-200 text-sm outline-none focus:ring-2 focus:ring-[#607562]/20 focus:border-[#607562]/50 transition-all bg-white"
                     />
                   </div>
                 </div>
@@ -253,7 +253,7 @@ export default function UserProfile() {
                   onChange={(e) => { setBio(e.target.value); setIsDirty(true); }}
                   placeholder="Cuéntanos un poco sobre ti..."
                   rows={3}
-                  className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm outline-none focus:ring-2 focus:ring-[#5B6A57]/20 focus:border-[#5B6A57]/50 transition-all resize-none bg-white"
+                  className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm outline-none focus:ring-2 focus:ring-[#607562]/20 focus:border-[#607562]/50 transition-all resize-none bg-white"
                 />
               </div>
 
@@ -275,7 +275,7 @@ export default function UserProfile() {
                 <button
                   onClick={handleSave}
                   disabled={!isDirty || updateMutation.isPending}
-                  className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium text-white bg-[#5B6A57] hover:bg-[#4a5847] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                  className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium text-white bg-[#607562] hover:bg-[#516453] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                 >
                   {updateMutation.isPending ? (
                     <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
@@ -290,7 +290,7 @@ export default function UserProfile() {
             {/* Account info (read-only) */}
             <div className="bg-white border border-gray-100 rounded-2xl p-5">
               <h2 className="text-sm font-semibold text-gray-900 mb-4 flex items-center gap-2">
-                <Shield className="w-4 h-4 text-[#5B6A57]" />
+                <Shield className="w-4 h-4 text-[#607562]" />
                 Información de cuenta
               </h2>
               <div className="space-y-0">
@@ -300,7 +300,7 @@ export default function UserProfile() {
                 </div>
                 <div className="flex items-center justify-between py-2.5 border-b border-gray-50">
                   <span className="text-xs text-gray-500">Rol</span>
-                  <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-[#5B6A57]/10 text-[#3d4e3f]">
+                  <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-[#607562]/10 text-[#3d4e3f]">
                     {profile?.role === "admin" ? "Administrador" : profile?.role === "professional" ? "Especialista" : "Cliente"}
                   </span>
                 </div>
@@ -326,7 +326,7 @@ export default function UserProfile() {
             <div className="bg-gray-50 rounded-2xl p-4">
               <div className="flex items-center gap-3 mb-3">
                 <div className="w-9 h-9 rounded-xl bg-white flex items-center justify-center">
-                  <Wallet className="w-4 h-4 text-[#5B6A57]" />
+                  <Wallet className="w-4 h-4 text-[#607562]" />
                 </div>
                 <div>
                   <p className="text-[11px] text-gray-500">Saldo disponible</p>
@@ -338,7 +338,7 @@ export default function UserProfile() {
               <p className="text-xs text-gray-400 mb-3">
                 Equivale a ${(wallet?.balance ?? 0).toLocaleString("es-MX")} MXN
               </p>
-              <Link href="/wallet" className="block w-full text-center py-2 rounded-xl border border-[#5B6A57]/20 text-[#5B6A57] text-xs font-medium hover:bg-[#5B6A57]/5 transition-colors">
+              <Link href="/wallet" className="block w-full text-center py-2 rounded-xl border border-[#607562]/20 text-[#607562] text-xs font-medium hover:bg-[#607562]/5 transition-colors">
                   Ver mi wallet
                 </Link>
             </div>
@@ -347,7 +347,7 @@ export default function UserProfile() {
             <div className="bg-gray-50 rounded-2xl p-4">
               <div className="flex items-center gap-3 mb-3">
                 <div className="w-9 h-9 rounded-xl bg-white flex items-center justify-center">
-                  <Star className="w-4 h-4 text-[#5B6A57]" />
+                  <Star className="w-4 h-4 text-[#607562]" />
                 </div>
                 <div>
                   <p className="text-[11px] text-gray-500">Membresía</p>
@@ -356,7 +356,7 @@ export default function UserProfile() {
                   </p>
                 </div>
               </div>
-              <Link href="/suscripcion" className="block w-full text-center py-2 rounded-xl border border-[#5B6A57]/20 text-[#5B6A57] text-xs font-medium hover:bg-[#5B6A57]/5 transition-colors">
+              <Link href="/suscripcion" className="block w-full text-center py-2 rounded-xl border border-[#607562]/20 text-[#607562] text-xs font-medium hover:bg-[#607562]/5 transition-colors">
                   Ver mi membresía
                 </Link>
             </div>
@@ -366,14 +366,14 @@ export default function UserProfile() {
               <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Actividad</p>
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <Calendar className="w-4 h-4 text-[#5B6A57]" />
+                  <Calendar className="w-4 h-4 text-[#607562]" />
                   <span className="text-xs text-gray-600">Próximas citas</span>
                 </div>
                 <span className="text-sm font-bold text-[#3d4e3f]">{upcomingAppointments}</span>
               </div>
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <Star className="w-4 h-4 text-[#5B6A57]" />
+                  <Star className="w-4 h-4 text-[#607562]" />
                   <span className="text-xs text-gray-600">Consultas completadas</span>
                 </div>
                 <span className="text-sm font-bold text-gray-700">{completedAppointments}</span>
@@ -384,17 +384,17 @@ export default function UserProfile() {
 
         {/* ── ¿Quieres ser profesional? ── */}
         {profile?.role === "user" && (
-          <div className="bg-[#5B6A57]/5 border border-[#5B6A57]/15 rounded-2xl p-5 flex items-center justify-between gap-4 flex-wrap">
+          <div className="bg-[#607562]/5 border border-[#607562]/15 rounded-2xl p-5 flex items-center justify-between gap-4 flex-wrap">
             <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-[#5B6A57]/10 flex items-center justify-center flex-shrink-0">
-                <Briefcase className="w-4 h-4 text-[#5B6A57]" />
+              <div className="w-9 h-9 rounded-xl bg-[#607562]/10 flex items-center justify-center flex-shrink-0">
+                <Briefcase className="w-4 h-4 text-[#607562]" />
               </div>
               <div>
                 <p className="text-sm font-semibold text-gray-900">¿Quieres ser profesional?</p>
                 <p className="text-xs text-gray-500">Ofrece consultas y gestiona tus citas desde tu propio panel.</p>
               </div>
             </div>
-            <Link href="/registro-profesional" className="px-4 py-2 rounded-xl bg-[#5B6A57] text-white text-sm font-medium hover:bg-[#4a5847] transition-colors whitespace-nowrap">
+            <Link href="/registro-profesional" className="px-4 py-2 rounded-xl bg-[#607562] text-white text-sm font-medium hover:bg-[#516453] transition-colors whitespace-nowrap">
                 Registrarme como profesional
               </Link>
           </div>
@@ -403,7 +403,7 @@ export default function UserProfile() {
         {/* ── Seguridad ── */}
         <div className="bg-white border border-gray-200 rounded-2xl p-5">
           <div className="flex items-center gap-2 mb-3">
-            <Shield className="w-4 h-4 text-[#5B6A57]" />
+            <Shield className="w-4 h-4 text-[#607562]" />
             <h2 className="text-sm font-semibold text-gray-800">Seguridad</h2>
           </div>
           <div className="flex items-center justify-between gap-4 flex-wrap">

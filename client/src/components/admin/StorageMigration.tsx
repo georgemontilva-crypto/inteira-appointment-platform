@@ -53,7 +53,7 @@ export default function StorageMigration() {
   return (
     <div className="rounded-2xl border border-border bg-white p-4 space-y-3">
       <div className="flex items-start gap-3">
-        <HardDriveUpload className="w-5 h-5 text-[#5B6A57] flex-shrink-0 mt-0.5" aria-hidden="true" />
+        <HardDriveUpload className="w-5 h-5 text-[#607562] flex-shrink-0 mt-0.5" aria-hidden="true" />
         <div className="flex-1 text-sm">
           <p className="font-semibold text-gray-900">Mudanza del almacenamiento de fotos</p>
           <p className="text-muted-foreground">
@@ -74,7 +74,7 @@ export default function StorageMigration() {
             aria-valuemax={100}
             aria-label="Avance de la copia"
           >
-            <div className="h-full bg-[#5B6A57] transition-all" style={{ width: `${avance}%` }} />
+            <div className="h-full bg-[#607562] transition-all" style={{ width: `${avance}%` }} />
           </div>
           <p className="text-xs text-muted-foreground">
             {s.phase === "switching" ? "Cambiando al almacenamiento nuevo… " : s.phase === "copying" ? "Copiando… " : ""}
@@ -104,7 +104,7 @@ export default function StorageMigration() {
             <button
               onClick={() => cambiar.mutate()}
               disabled={cambiar.isPending}
-              className="h-9 px-3 rounded-lg bg-[#5B6A57] text-white text-sm font-medium hover:bg-[#4d5a4a] disabled:opacity-60"
+              className="h-9 px-3 rounded-lg bg-[#607562] text-white text-sm font-medium hover:bg-[#516453] disabled:opacity-60"
             >
               Sí, cambiar al nuevo
             </button>
@@ -123,7 +123,7 @@ export default function StorageMigration() {
             onClick={() => setConfirmando(true)}
             disabled={trabajando || s.phase !== "copied"}
             title={s.phase !== "copied" ? "Primero termina la copia sin errores" : undefined}
-            className="h-9 px-3 rounded-lg bg-[#5B6A57] text-white text-sm font-medium hover:bg-[#4d5a4a] disabled:opacity-50"
+            className="h-9 px-3 rounded-lg bg-[#607562] text-white text-sm font-medium hover:bg-[#516453] disabled:opacity-50"
           >
             2. Cambiar al almacenamiento nuevo
           </button>

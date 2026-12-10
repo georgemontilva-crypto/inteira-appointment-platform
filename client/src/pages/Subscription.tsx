@@ -96,10 +96,10 @@ export default function SubscriptionPage() {
 
           {isLoading ? (
             <div className="rounded-2xl border border-gray-100 p-10 flex justify-center" aria-busy="true">
-              <Loader2 className="w-5 h-5 animate-spin text-[#5B6A57]" aria-label="Cargando" />
+              <Loader2 className="w-5 h-5 animate-spin text-[#607562]" aria-label="Cargando" />
             </div>
           ) : membresia && fin ? (
-            <section className="rounded-2xl bg-[#5B6A57] text-white p-6 space-y-5" aria-label="Membresía activa">
+            <section className="rounded-2xl bg-[#607562] text-white p-6 space-y-5" aria-label="Membresía activa">
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <p className="text-[11px] uppercase tracking-widest text-[#c5d0c2]">Membresía activa</p>
@@ -161,12 +161,12 @@ export default function SubscriptionPage() {
           ) : (
             <section className="rounded-2xl border border-dashed border-gray-200 p-6 text-center space-y-2">
               <div className="w-11 h-11 rounded-xl bg-[#eef2ec] mx-auto flex items-center justify-center">
-                <Sparkles className="w-5 h-5 text-[#5B6A57]" />
+                <Sparkles className="w-5 h-5 text-[#607562]" />
               </div>
               <p className="font-semibold text-gray-900">Aún no tienes una membresía</p>
               <p className="text-sm text-gray-500 max-w-sm mx-auto">
                 Con una membresía cada sesión te cuesta menos. También puedes comprar sesiones sueltas desde tu{" "}
-                <Link href="/wallet" className="text-[#5B6A57] font-medium underline underline-offset-2">wallet</Link>.
+                <Link href="/wallet" className="text-[#607562] font-medium underline underline-offset-2">wallet</Link>.
               </p>
             </section>
           )}
@@ -184,7 +184,7 @@ export default function SubscriptionPage() {
                   <button
                     onClick={() => setConfirmandoBaja(false)}
                     disabled={cancelar.isPending}
-                    className="flex-1 h-10 rounded-lg bg-[#5B6A57] text-white text-sm font-semibold"
+                    className="flex-1 h-10 rounded-lg bg-[#607562] text-white text-sm font-semibold"
                   >
                     Conservarla
                   </button>
@@ -211,7 +211,7 @@ export default function SubscriptionPage() {
                   <article
                     key={plan.id}
                     className={`rounded-2xl border p-5 flex flex-col gap-4 ${
-                      plan.id === "plan_pro" ? "border-[#5B6A57]" : "border-gray-200"
+                      plan.id === "plan_pro" ? "border-[#607562]" : "border-gray-200"
                     }`}
                   >
                     <div>
@@ -232,7 +232,7 @@ export default function SubscriptionPage() {
                     <ul className="space-y-1.5 text-sm text-gray-700 flex-1">
                       {plan.beneficios.map((b) => (
                         <li key={b} className="flex items-start gap-2">
-                          <Check className="w-4 h-4 mt-0.5 text-[#5B6A57] flex-shrink-0" />
+                          <Check className="w-4 h-4 mt-0.5 text-[#607562] flex-shrink-0" />
                           <span>{b}</span>
                         </li>
                       ))}
@@ -242,8 +242,8 @@ export default function SubscriptionPage() {
                       disabled={comprando !== null}
                       className={`h-11 rounded-xl text-sm font-semibold transition-colors disabled:opacity-60 ${
                         plan.id === "plan_pro"
-                          ? "bg-[#5B6A57] text-white hover:bg-[#4d5b4a]"
-                          : "border border-[#5B6A57] text-[#3f4b3c] hover:bg-[#f3f6f2]"
+                          ? "bg-[#607562] text-white hover:bg-[#4d5b4a]"
+                          : "border border-[#607562] text-[#3f4b3c] hover:bg-[#f3f6f2]"
                       }`}
                     >
                       {comprando === plan.id ? "Abriendo pago seguro…" : `Adquirir ${plan.nombre}`}

@@ -248,7 +248,7 @@ export default function WalletPage() {
         <div className="max-w-7xl mx-auto w-full px-4 py-6 space-y-5">
 
           {/* ── 1. Balance card ── */}
-          <div className="rounded-2xl bg-[#5B6A57] p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5">
+          <div className="rounded-2xl bg-[#607562] p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5">
             <div>
               <p className="text-[#c5d0c2] text-xs uppercase tracking-widest mb-1">
                 {checkingPayment ? "Verificando pago..." : "Saldo disponible"}
@@ -283,7 +283,7 @@ export default function WalletPage() {
             </div>
             <div className="flex gap-2 flex-shrink-0">
               <Button
-                className="bg-white text-[#5B6A57] hover:bg-gray-100 font-semibold text-sm h-10 px-5 border-0"
+                className="bg-white text-[#607562] hover:bg-gray-100 font-semibold text-sm h-10 px-5 border-0"
                 onClick={() => handleBuySession("individual_basic")}
                 disabled={buyingSession !== null}
               >
@@ -338,7 +338,7 @@ export default function WalletPage() {
             {/* Izquierda: Planes disponibles */}
             <div className="rounded-xl border border-gray-100 p-5">
               <h2 className="text-sm font-semibold text-gray-900 mb-4 flex items-center gap-2">
-                <ShoppingCart className="w-4 h-4 text-[#5B6A57]" />
+                <ShoppingCart className="w-4 h-4 text-[#607562]" />
                 Comprar créditos
               </h2>
               <div className="divide-y divide-gray-50">
@@ -355,7 +355,7 @@ export default function WalletPage() {
                     </div>
                     <Button
                       size="sm"
-                      className="bg-[#5B6A57] hover:bg-[#4a5847] text-white border-0 text-xs h-8 px-3 flex-shrink-0"
+                      className="bg-[#607562] hover:bg-[#516453] text-white border-0 text-xs h-8 px-3 flex-shrink-0"
                       onClick={() => handleBuySession(type)}
                       disabled={buyingSession !== null}
                     >
@@ -373,7 +373,7 @@ export default function WalletPage() {
             {/* Derecha: Movimientos recientes */}
             <div className="rounded-xl border border-gray-100 p-5">
               <h2 className="text-sm font-semibold text-gray-900 mb-4 flex items-center gap-2">
-                <Clock className="w-4 h-4 text-[#5B6A57]" />
+                <Clock className="w-4 h-4 text-[#607562]" />
                 Movimientos recientes
               </h2>
               {transactions.length === 0 ? (

@@ -228,7 +228,7 @@ export default function SpecialtiesPage() {
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Buscar especialidad..."
-                  className="w-full pl-9 pr-9 py-2.5 rounded-xl text-sm bg-white border border-gray-200 outline-none focus:ring-2 focus:ring-[#5B6A57]/20 focus:border-[#5B6A57]/40 transition-all"
+                  className="w-full pl-9 pr-9 py-2.5 rounded-xl text-sm bg-white border border-gray-200 outline-none focus:ring-2 focus:ring-[#607562]/20 focus:border-[#607562]/40 transition-all"
                 />
                 {search && (
                   <button
@@ -250,14 +250,14 @@ export default function SpecialtiesPage() {
             >
               <button
                 onClick={() => navigate("/sesiones")}
-                className="flex items-center justify-center gap-2 h-10 rounded-xl bg-[#5B6A57] text-white text-sm font-semibold hover:bg-[#4d5a4a] transition-colors"
+                className="flex items-center justify-center gap-2 h-10 rounded-xl bg-[#607562] text-white text-sm font-semibold hover:bg-[#516453] transition-colors"
               >
                 <CalendarSearch className="w-4 h-4" />
                 Buscar sesiones
               </button>
               <button
                 onClick={() => navigate("/sesiones?modalidad=presencial")}
-                className="flex items-center justify-center gap-2 h-10 rounded-xl bg-white border border-gray-200 text-sm font-semibold text-[#5B6A57] hover:border-[#5B6A57]/50 transition-colors"
+                className="flex items-center justify-center gap-2 h-10 rounded-xl bg-white border border-gray-200 text-sm font-semibold text-[#607562] hover:border-[#607562]/50 transition-colors"
               >
                 <MapPin className="w-4 h-4" />
                 Presencial
@@ -273,8 +273,8 @@ export default function SpecialtiesPage() {
                 onClick={() => setActiveCategory("all")}
                 className={`flex-shrink-0 px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${
                   activeCategory === "all"
-                    ? "bg-[#5B6A57] text-white"
-                    : "bg-white border border-gray-200 text-gray-600 hover:border-[#5B6A57] hover:text-[#5B6A57]"
+                    ? "bg-[#607562] text-white"
+                    : "bg-white border border-gray-200 text-gray-600 hover:border-[#607562] hover:text-[#607562]"
                 }`}
               >
                 Todas
@@ -285,8 +285,8 @@ export default function SpecialtiesPage() {
                   onClick={() => setActiveCategory(activeCategory === cat.key ? "all" : cat.key)}
                   className={`flex-shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${
                     activeCategory === cat.key
-                      ? "bg-[#5B6A57] text-white"
-                      : "bg-white border border-gray-200 text-gray-600 hover:border-[#5B6A57] hover:text-[#5B6A57]"
+                      ? "bg-[#607562] text-white"
+                      : "bg-white border border-gray-200 text-gray-600 hover:border-[#607562] hover:text-[#607562]"
                   }`}
                 >
                   <cat.Icon className="w-3.5 h-3.5" />
@@ -311,7 +311,7 @@ export default function SpecialtiesPage() {
               <p className="text-sm">No se encontraron especialidades para "{search}"</p>
               <button
                 onClick={() => { setSearch(""); setActiveCategory("all"); }}
-                className="text-xs text-[#5B6A57] mt-2 hover:underline"
+                className="text-xs text-[#607562] mt-2 hover:underline"
               >
                 Limpiar filtros
               </button>
@@ -401,19 +401,19 @@ export default function SpecialtiesPage() {
           <div className="bg-gray-50 rounded-2xl py-6 px-6 mt-8">
             <div className="grid grid-cols-3 gap-4 max-w-lg">
               <div className="text-center">
-                <p className="text-2xl font-semibold text-[#5B6A57]">
+                <p className="text-2xl font-semibold text-[#607562]">
                   {allSpecialties.reduce((t, s) => t + (s.professionalCount ?? 0), 0)}
                 </p>
                 <p className="text-xs text-gray-500 mt-0.5">Especialistas</p>
               </div>
               <div className="text-center">
-                <p className="text-2xl font-semibold text-[#5B6A57]">
+                <p className="text-2xl font-semibold text-[#607562]">
                   {allSpecialties.filter((s) => (s.professionalCount ?? 0) > 0).length}
                 </p>
                 <p className="text-xs text-gray-500 mt-0.5">Especialidades</p>
               </div>
               <div className="text-center">
-                <p className="text-2xl font-semibold text-[#5B6A57]">60 min</p>
+                <p className="text-2xl font-semibold text-[#607562]">60 min</p>
                 <p className="text-xs text-gray-500 mt-0.5">Por sesión</p>
               </div>
             </div>
@@ -429,7 +429,7 @@ export default function SpecialtiesPage() {
                 { n: "3", title: "Agenda tu sesión", desc: "Elige fecha y hora. Recibirás el link de videollamada al instante" },
               ].map(({ n, title, desc }) => (
                 <div key={n} className="flex gap-3 items-start">
-                  <div className="w-8 h-8 rounded-full bg-[#5B6A57] text-white text-sm font-semibold flex items-center justify-center flex-shrink-0">
+                  <div className="w-8 h-8 rounded-full bg-[#607562] text-white text-sm font-semibold flex items-center justify-center flex-shrink-0">
                     {n}
                   </div>
                   <div>
@@ -442,7 +442,7 @@ export default function SpecialtiesPage() {
           </div>
 
           {/* ── CTA banner ── */}
-          <div className="rounded-2xl bg-[#5B6A57] p-6 flex flex-col sm:flex-row items-center justify-between gap-4 mb-2">
+          <div className="rounded-2xl bg-[#607562] p-6 flex flex-col sm:flex-row items-center justify-between gap-4 mb-2">
             <div>
               <p className="text-white font-semibold text-base">¿No sabes por dónde empezar?</p>
               <p className="text-[#c5d0c2] text-sm mt-0.5">Cuéntanos qué necesitas y te ayudamos a encontrar el especialista ideal</p>

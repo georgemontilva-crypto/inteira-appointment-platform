@@ -258,7 +258,7 @@ export default function AppointmentsPage() {
       <div className="bg-white rounded-xl border border-gray-100 p-4 hover:border-gray-200 transition-colors">
         <div className="flex items-start gap-3">
           {/* Avatar circular */}
-          <div className="w-12 h-12 rounded-full bg-[#5B6A57] flex items-center justify-center text-white font-semibold text-base flex-shrink-0">
+          <div className="w-12 h-12 rounded-full bg-[#607562] flex items-center justify-center text-white font-semibold text-base flex-shrink-0">
             {((apt as any).professionalName ?? "P").charAt(0).toUpperCase()}
           </div>
 
@@ -280,7 +280,7 @@ export default function AppointmentsPage() {
                     {apt.durationMinutes ? ` · ${apt.durationMinutes} min` : ""}
                   </span>
                   {(apt as any).modality === "in_person" && (
-                    <span className="flex items-center gap-1 text-xs font-medium text-[#5B6A57]">
+                    <span className="flex items-center gap-1 text-xs font-medium text-[#607562]">
                       <MapPin className="w-3 h-3" />
                       Presencial
                     </span>
@@ -296,10 +296,10 @@ export default function AppointmentsPage() {
 
             {/* Presencial: a dónde ir y el código que se da al llegar */}
             {(apt as any).modality === "in_person" && (
-              <div className="mt-3 rounded-xl bg-[#5B6A57]/5 border border-[#5B6A57]/15 p-3 space-y-2.5">
+              <div className="mt-3 rounded-xl bg-[#607562]/5 border border-[#607562]/15 p-3 space-y-2.5">
                 {(apt as any).clinicAddress && (
                   <p className="flex items-start gap-1.5 text-xs text-gray-600 leading-snug">
-                    <MapPin className="w-3.5 h-3.5 text-[#5B6A57] flex-shrink-0 mt-px" />
+                    <MapPin className="w-3.5 h-3.5 text-[#607562] flex-shrink-0 mt-px" />
                     {(apt as any).clinicAddress}
                   </p>
                 )}
@@ -324,7 +324,7 @@ export default function AppointmentsPage() {
                     href={(apt as any).clinicMapsUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex items-center justify-center gap-1.5 h-8 rounded-lg bg-white border border-[#5B6A57]/25 text-xs font-semibold text-[#5B6A57] hover:bg-[#5B6A57]/5"
+                    className="flex items-center justify-center gap-1.5 h-8 rounded-lg bg-white border border-[#607562]/25 text-xs font-semibold text-[#607562] hover:bg-[#607562]/5"
                   >
                     <Navigation className="w-3.5 h-3.5" />
                     Cómo llegar
@@ -351,7 +351,7 @@ export default function AppointmentsPage() {
                   }}
                   className={`flex-1 flex items-center justify-center gap-1.5 text-xs font-semibold rounded-lg h-8 px-3 transition-colors ${
                     canJoin
-                      ? "bg-[#5B6A57] hover:bg-[#4a5847] text-white"
+                      ? "bg-[#607562] hover:bg-[#516453] text-white"
                       : "bg-gray-100 text-gray-400 cursor-not-allowed"
                   }`}
                 >
@@ -393,7 +393,7 @@ export default function AppointmentsPage() {
           /* Review form */
           <div className="space-y-3">
             <div className="flex items-center gap-2">
-              <div className="w-9 h-9 rounded-full bg-[#5B6A57] flex items-center justify-center text-white font-semibold text-sm flex-shrink-0">
+              <div className="w-9 h-9 rounded-full bg-[#607562] flex items-center justify-center text-white font-semibold text-sm flex-shrink-0">
                 {((apt as any).professionalName ?? "P").charAt(0).toUpperCase()}
               </div>
               <div>
@@ -411,11 +411,11 @@ export default function AppointmentsPage() {
               onChange={(e) => setRatingComment(e.target.value)}
               placeholder="Comparte tu experiencia (opcional)..."
               rows={2}
-              className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 resize-none focus:outline-none focus:ring-2 focus:ring-[#5B6A57]/20 bg-gray-50 text-gray-800"
+              className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 resize-none focus:outline-none focus:ring-2 focus:ring-[#607562]/20 bg-gray-50 text-gray-800"
             />
             <div className="flex gap-2">
               <button
-                className="flex-1 flex items-center justify-center gap-1.5 text-xs font-semibold text-white bg-[#5B6A57] hover:bg-[#4a5847] rounded-lg h-9 px-4 transition-colors disabled:opacity-50"
+                className="flex-1 flex items-center justify-center gap-1.5 text-xs font-semibold text-white bg-[#607562] hover:bg-[#516453] rounded-lg h-9 px-4 transition-colors disabled:opacity-50"
                 disabled={reviewMutation.isPending}
                 onClick={() => handleSubmitReview(apt)}
               >
@@ -496,7 +496,7 @@ export default function AppointmentsPage() {
               </div>
               <button
                 onClick={() => navigate("/especialidades")}
-                className="flex items-center gap-1.5 text-sm font-semibold text-white bg-[#5B6A57] hover:bg-[#4a5847] rounded-lg h-9 px-4 transition-colors whitespace-nowrap flex-shrink-0"
+                className="flex items-center gap-1.5 text-sm font-semibold text-white bg-[#607562] hover:bg-[#516453] rounded-lg h-9 px-4 transition-colors whitespace-nowrap flex-shrink-0"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Nueva cita
@@ -526,7 +526,7 @@ export default function AppointmentsPage() {
                           <CalendarCheck className="w-3.5 h-3.5" />
                           Próximas
                           {upcomingAppointments.length > 0 && (
-                            <span className="ml-0.5 min-w-[18px] h-[18px] bg-[#5B6A57] text-white text-[9px] font-bold rounded-full flex items-center justify-center px-1">
+                            <span className="ml-0.5 min-w-[18px] h-[18px] bg-[#607562] text-white text-[9px] font-bold rounded-full flex items-center justify-center px-1">
                               {upcomingAppointments.length}
                             </span>
                           )}
@@ -571,7 +571,7 @@ export default function AppointmentsPage() {
                       <p className="text-xs text-gray-400 mt-1 mb-4">Agenda una sesión con un especialista</p>
                       <button
                         onClick={() => navigate("/especialidades")}
-                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-[#5B6A57] hover:bg-[#4a5847] rounded-lg h-9 px-5 transition-colors"
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-[#607562] hover:bg-[#516453] rounded-lg h-9 px-5 transition-colors"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         Agendar ahora
@@ -615,7 +615,7 @@ export default function AppointmentsPage() {
                     <div className="space-y-3">
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
-                          <CalendarCheck className="w-4 h-4 text-[#5B6A57]" />
+                          <CalendarCheck className="w-4 h-4 text-[#607562]" />
                           <span className="text-sm text-gray-600">Próximas</span>
                         </div>
                         <span className="text-sm font-bold text-gray-900">{upcomingAppointments.length}</span>
@@ -703,7 +703,7 @@ export default function AppointmentsPage() {
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm px-4">
             <div className="bg-white rounded-2xl border border-gray-100 w-full max-w-sm p-6 space-y-4">
               <div className="text-center space-y-2">
-                <div className="w-14 h-14 rounded-full bg-[#5B6A57] mx-auto flex items-center justify-center text-white font-bold text-xl">
+                <div className="w-14 h-14 rounded-full bg-[#607562] mx-auto flex items-center justify-center text-white font-bold text-xl">
                   {((pendingReviewApt as any).professionalName ?? "P").charAt(0).toUpperCase()}
                 </div>
                 <h2 className="text-base font-bold text-gray-900">Califica tu sesión</h2>
@@ -723,10 +723,10 @@ export default function AppointmentsPage() {
                 onChange={(e) => setPrComment(e.target.value)}
                 placeholder="Comparte tu experiencia (opcional)..."
                 rows={3}
-                className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 resize-none focus:outline-none focus:ring-2 focus:ring-[#5B6A57]/20 bg-gray-50 text-gray-800"
+                className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 resize-none focus:outline-none focus:ring-2 focus:ring-[#607562]/20 bg-gray-50 text-gray-800"
               />
               <button
-                className="w-full flex items-center justify-center gap-2 text-sm font-semibold text-white bg-[#5B6A57] hover:bg-[#4a5847] rounded-lg h-10 px-4 transition-colors disabled:opacity-50"
+                className="w-full flex items-center justify-center gap-2 text-sm font-semibold text-white bg-[#607562] hover:bg-[#516453] rounded-lg h-10 px-4 transition-colors disabled:opacity-50"
                 disabled={submitReviewMutation.isPending}
                 onClick={() =>
                   submitReviewMutation.mutate({

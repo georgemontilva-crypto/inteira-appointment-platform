@@ -98,7 +98,7 @@ export default function SearchSessions() {
               <button
                 onClick={() => navigate("/especialidades")}
                 aria-label="Volver a especialidades"
-                className="text-gray-400 hover:text-[#5B6A57] flex-shrink-0 transition-colors"
+                className="text-gray-400 hover:text-[#607562] flex-shrink-0 transition-colors"
               >
                 <ArrowLeft className="w-5 h-5" />
               </button>
@@ -116,7 +116,7 @@ export default function SearchSessions() {
                 value={texto}
                 onChange={(e) => setTexto(e.target.value)}
                 placeholder="Especialista o especialidad…"
-                className="w-full h-10 pl-9 pr-9 rounded-full text-sm bg-gray-50 border border-gray-200 outline-none focus:ring-2 focus:ring-[#5B6A57]/20 focus:border-[#5B6A57]/40"
+                className="w-full h-10 pl-9 pr-9 rounded-full text-sm bg-gray-50 border border-gray-200 outline-none focus:ring-2 focus:ring-[#607562]/20 focus:border-[#607562]/40"
               />
               {texto && (
                 <button

@@ -17,7 +17,7 @@ const C = {
   bg:        "#F2F0ED",
   warm:      "#A7774E",
   cool:      "#829BBF",
-  brand:     "#5B6A57",
+  brand:     "#607562",
   nude:      "#CBADA6",
   olive:     "#A3A884",
   text:      "#2C2C2C",
@@ -106,7 +106,7 @@ function VideoModal({
           maxWidth: 760,
           background: "#fff",
           borderRadius: 20,
-          boxShadow: "0 8px 40px rgba(91,106,87,0.15)",
+          boxShadow: "0 8px 40px rgba(96,117,98,0.15)",
           padding: "32px",
         }}
       >
@@ -311,12 +311,12 @@ function Identidad() {
     { label: "Psicología y salud mental", icon: <Brain        className="w-4 h-4" />, color: "#829BBF" },
     { label: "Coaching de vida",          icon: <Target       className="w-4 h-4" />, color: "#A7774E" },
     { label: "Terapia espiritual",        icon: <Sun          className="w-4 h-4" />, color: "#C49060" },
-    { label: "Nutrición holística",       icon: <Leaf         className="w-4 h-4" />, color: "#5B6A57" },
+    { label: "Nutrición holística",       icon: <Leaf         className="w-4 h-4" />, color: "#607562" },
     { label: "Meditación y mindfulness",  icon: <Sparkles     className="w-4 h-4" />, color: "#829BBF" },
     { label: "Acompañamiento en duelo",   icon: <Heart        className="w-4 h-4" />, color: "#CBADA6" },
     { label: "Terapia de pareja",         icon: <HeartHandshake className="w-4 h-4" />, color: "#A7774E" },
     { label: "Bienestar emocional",       icon: <Shield       className="w-4 h-4" />, color: "#A3A884" },
-    { label: "Consejería familiar",       icon: <Users        className="w-4 h-4" />, color: "#5B6A57" },
+    { label: "Consejería familiar",       icon: <Users        className="w-4 h-4" />, color: "#607562" },
   ];
 
   return (

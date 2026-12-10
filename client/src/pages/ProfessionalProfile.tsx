@@ -149,7 +149,7 @@ export default function ProfessionalProfile() {
       <div className="container py-8">
         <button
           onClick={() => window.history.back()}
-          className="flex items-center gap-2 text-sm text-gray-600 hover:text-[#5B6A57] mb-4"
+          className="flex items-center gap-2 text-sm text-gray-600 hover:text-[#607562] mb-4"
         >
           <ArrowLeft className="w-4 h-4" />
           Volver

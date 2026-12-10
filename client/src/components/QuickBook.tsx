@@ -53,10 +53,10 @@ export default function QuickBook() {
     <section aria-labelledby="quickbook-titulo" className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 space-y-3">
       <div className="flex items-center justify-between gap-3">
         <h2 id="quickbook-titulo" className="text-sm font-bold text-gray-900 flex items-center gap-2">
-          <CalendarClock className="w-4 h-4 text-[#5B6A57]" aria-hidden="true" />
+          <CalendarClock className="w-4 h-4 text-[#607562]" aria-hidden="true" />
           Próximos horarios
         </h2>
-        <button onClick={verTodo} className="text-xs text-gray-500 hover:text-[#5B6A57] flex items-center gap-1 min-h-[32px]">
+        <button onClick={verTodo} className="text-xs text-gray-500 hover:text-[#607562] flex items-center gap-1 min-h-[32px]">
           Ver todos <ArrowRight className="w-3 h-3" />
         </button>
       </div>
@@ -71,7 +71,7 @@ export default function QuickBook() {
                 onClick={() => setEspecialidadId(c.id)}
                 aria-pressed={activa}
                 className={`flex-shrink-0 h-8 px-3 rounded-full text-xs font-medium border transition-colors ${
-                  activa ? "bg-[#5B6A57] text-white border-[#5B6A57]" : "bg-white text-gray-600 border-gray-200 hover:border-[#5B6A57]/40"
+                  activa ? "bg-[#607562] text-white border-[#607562]" : "bg-white text-gray-600 border-gray-200 hover:border-[#607562]/40"
                 }`}
               >
                 {c.name}
@@ -90,14 +90,14 @@ export default function QuickBook() {
       ) : fallo ? (
         <div className="rounded-xl bg-gray-50 p-4 text-center">
           <p className="text-sm text-gray-600">No pudimos cargar los horarios.</p>
-          <button onClick={() => { qHoy.refetch(); qManana.refetch(); }} className="mt-1 text-sm font-medium text-[#5B6A57] hover:underline">
+          <button onClick={() => { qHoy.refetch(); qManana.refetch(); }} className="mt-1 text-sm font-medium text-[#607562] hover:underline">
             Reintentar
           </button>
         </div>
       ) : grupos.length === 0 ? (
         <div className="rounded-xl bg-gray-50 p-4 text-center">
           <p className="text-sm text-gray-600">No hay horarios libres hoy ni mañana.</p>
-          <button onClick={verTodo} className="mt-1 text-sm font-medium text-[#5B6A57] hover:underline">
+          <button onClick={verTodo} className="mt-1 text-sm font-medium text-[#607562] hover:underline">
             Buscar en otros días
           </button>
         </div>

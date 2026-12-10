@@ -73,7 +73,9 @@
   --popover-foreground: oklch(0.25 0.01 145);
 
   /* PRIMARY: Verde Salvia #607562 → rgb(96, 117, 98) */
-  --primary: oklch(0.47 0.06 145);
+  /* Es el verde exacto del logo. Toda la app usa este valor (antes convivían
+     tres verdes parecidos: este, #5B6A57 y una aproximación en oklch). */
+  --primary: #607562;
   --primary-foreground: oklch(1.00 0 0);   /* blanco sobre verde */
 
   /* SECONDARY: Verde Claro #93A295 → rgb(147, 162, 149) */
@@ -95,7 +97,7 @@
   /* Bordes e inputs */
   --border: oklch(0.88 0.02 145);
   --input: oklch(0.88 0.02 145);
-  --ring: oklch(0.47 0.06 145);
+  --ring: #607562;
 
   /* Charts */
   --chart-1: oklch(0.47 0.06 145);   /* verde salvia */
@@ -107,7 +109,7 @@
   /* Sidebar */
   --sidebar: oklch(0.98 0.005 145);
   --sidebar-foreground: oklch(0.25 0.01 145);
-  --sidebar-primary: oklch(0.47 0.06 145);
+  --sidebar-primary: #607562;
   --sidebar-primary-foreground: oklch(1.00 0 0);
   --sidebar-accent: oklch(0.92 0.03 145);
   --sidebar-accent-foreground: oklch(0.35 0.04 145);
