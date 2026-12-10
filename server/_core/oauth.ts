@@ -1,9 +1,12 @@
+import { randomBytes } from "node:crypto";
+import { parse as parseCookieHeader } from "cookie";
 import { COOKIE_NAME, ONE_YEAR_MS } from "@shared/const";
 import type { Express, Request, Response } from "express";
 import * as db from "../db";
 import { getSessionCookieOptions } from "./cookies";
 import { sdk } from "./sdk";
 
+const OAUTH_STATE_COOKIE = "oauth_state";
 const GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const GOOGLE_USERINFO_URL = "https://www.googleapis.com/oauth2/v3/userinfo";
@@ -24,7 +27,14 @@ export function registerOAuthRoutes(app: Express) {
 
     const redirectUri = getGoogleRedirectUri(req);
     const returnTo = (req.query.returnTo as string) ?? "/dashboard";
-    const state = Buffer.from(JSON.stringify({ returnTo })).toString("base64url");
+    // Valor aleatorio ligado a este navegador: el regreso de Google solo se
+    // acepta si trae el mismo. Sin esto, alguien podía hacer que otra persona
+    // terminara con la sesión iniciada en una cuenta ajena (CSRF de login).
+    const nonce = randomBytes(24).toString("base64url");
+    res.cookie(OAUTH_STATE_COOKIE, nonce, {
+      httpOnly: true, sameSite: "lax", secure: getSessionCookieOptions(req).secure, path: "/", maxAge: 10 * 60 * 1000,
+    });
+    const state = Buffer.from(JSON.stringify({ returnTo, nonce })).toString("base64url");
 
     const params = new URLSearchParams({
       client_id: clientId,
@@ -49,13 +59,21 @@ export function registerOAuthRoutes(app: Express) {
     }
 
     let returnTo = "/dashboard";
+    let nonce = "";
     try {
       if (state) {
         const decoded = JSON.parse(Buffer.from(state, "base64url").toString());
         if (decoded.returnTo) returnTo = decoded.returnTo;
+        if (typeof decoded.nonce === "string") nonce = decoded.nonce;
       }
     } catch {
       // ignore malformed state
+    }
+    const esperado = parseCookieHeader(req.headers.cookie ?? "")[OAUTH_STATE_COOKIE] ?? "";
+    res.clearCookie(OAUTH_STATE_COOKIE, { path: "/" });
+    if (!nonce || !esperado || nonce !== esperado) {
+      console.warn("[Google OAuth] state no coincide; se rechaza el inicio de sesión");
+      return res.redirect("/login?error=auth_failed");
     }
 
     try {
@@ -99,9 +117,29 @@ export function registerOAuthRoutes(app: Express) {
         email_verified?: boolean;
       };
 
+      // Solo correos que Google da por verificados: la cuenta se enlaza por
+      // correo, y uno sin verificar permitiría entrar a la cuenta de otro.
+      if (userInfo.email_verified === false) {
+        console.warn("[Google OAuth] correo sin verificar; se rechaza");
+        return res.redirect("/login?error=auth_failed");
+      }
+
       if (!userInfo.sub || !userInfo.email) {
         console.error("[Google OAuth] Missing user info:", userInfo);
         return res.redirect("/?error=missing_user_info");
+      }
+
+      // Google acaba de probar quién es el dueño del correo: una contraseña
+      // puesta antes sin verificar el correo deja de valer.
+      {
+        const inst = await db.getDb();
+        await new Promise<void>((resolve) => {
+          (inst as any).$client.execute(
+            "UPDATE users SET password = NULL, emailUnverified = 0 WHERE email = ? AND emailUnverified = 1",
+            [userInfo.email],
+            () => resolve()
+          );
+        });
       }
 
       // 3. Upsert usuario en la base de datos
@@ -187,10 +225,9 @@ export function registerOAuthRoutes(app: Express) {
       });
 
       const cookieOptions = getSessionCookieOptions(req);
-      console.log("[Google OAuth] Setting cookie:", COOKIE_NAME, "options:", JSON.stringify(cookieOptions));
       res.cookie(COOKIE_NAME, sessionToken, { ...cookieOptions, maxAge: ONE_YEAR_MS });
       console.log("[Google OAuth] Cookie set, redirecting to:", destination);
-      console.log("[Google OAuth] Response headers:", JSON.stringify(res.getHeaders()));
+      // (No se registran las cabeceras de respuesta: llevan la cookie de sesión.)
 
       // Delay redirect by 300ms so the browser has time to persist the Set-Cookie
       // header before navigating. A 302 or instant meta-refresh can race against

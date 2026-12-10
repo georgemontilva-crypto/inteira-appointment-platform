@@ -603,6 +603,23 @@ export async function sendCreditsPurchaseConfirmation(params: {
   });
 }
 
+/** La persona canceló su membresía. */
+export async function sendMembershipCanceledEmail(params: { to: string; name: string; userId: number }): Promise<boolean> {
+  const content = `
+    <p>Hola, <strong>${esc(params.name)}</strong>:</p>
+    <p>Cancelaste tu membresía. Te vamos a extrañar.</p>
+    <p>Tus créditos siguen siendo tuyos y puedes usarlos hasta su fecha de vencimiento; las sesiones que apartes de ahora en adelante se cobran a precio regular.</p>
+    <p>La compra no es reembolsable, salvo las devoluciones que correspondan al medio de pago conforme a la ley. Si cambias de opinión, puedes adquirir una membresía de nuevo cuando quieras.</p>
+    <a href="https://inteira.app/suscripcion" class="btn">Ver membresías</a>
+  `;
+  return sendEmail({
+    to: params.to,
+    subject: "Cancelaste tu membresía. Te extrañaremos",
+    html: baseTemplate(content),
+    log: { type: "membership_canceled", userId: params.userId },
+  });
+}
+
 /** Faltan 5 días para que termine la membresía. */
 export async function sendMembershipExpiringEmail(params: {
   to: string;

@@ -588,6 +588,25 @@ async function main() {
   const agendaCarla = await llamar(carla).appointment.getSpecialtyAgenda({ specialtySlug: especialidadSlug, date: fechaISO(9), timezoneOffset: TZ });
   check("Plan Básico: la asesora Pro no le aparece en la agenda", !agendaCarla.slots.some((s: any) => s.professionalId === presId));
 
+  // Cancelar la membresía: conserva créditos, pierde el precio de miembro
+  const antesBaja = await saldo(carla);
+  const baja = await espera(() => llamar(carla).user.cancelMembership());
+  check("Cancelar membresía: se acepta y no toca los créditos", baja.ok && (await saldo(carla)) === antesBaja, !baja.ok ? (baja as any).e?.message : await saldo(carla));
+  const subTrasBaja: any = await llamar(carla).user.getSubscription();
+  check("Cancelar membresía: deja de figurar como miembro", !subTrasBaja || subTrasBaja.status !== "active", subTrasBaja);
+  const otraBaja = await espera(() => llamar(carla).user.cancelMembership());
+  check("Cancelar membresía dos veces: la segunda se rechaza", !otraBaja.ok);
+  const sinDescuento = await cita(carla, proId, fechaLocal(9, 2));
+  check("Sin membresía: la sesión básica vuelve a costar 350", sinDescuento.ok && (await saldo(carla)) === antesBaja - 350, !sinDescuento.ok ? (sinDescuento as any).e?.message : await saldo(carla));
+
+  // Reseñas: solo quien tuvo una sesión realizada con ese asesor
+  const resenaFalsa = await espera(() => llamar(carla).review.create({ professionalId: presId, rating: 5, comment: "Nunca tuve sesión con ella" } as any));
+  check("Reseña sin sesión realizada con ese asesor: se rechaza", !resenaFalsa.ok);
+  const destacadas = await llamar(carla).public.getFeaturedReviews();
+  check("Portada: las reseñas destacadas no exponen apellidos ni correos", Array.isArray(destacadas) && destacadas.every((r: any) => !/@/.test(r.name) && r.name.split(" ").length <= 2), destacadas);
+  const cfg = await llamar(carla).public.getSiteConfig({ keys: ["home_hero_banner_url", "stripe_secret", "admin_notes"] });
+  check("Configuración pública: solo entrega claves de contenido", Object.keys(cfg).every((k) => k === "home_hero_banner_url"), Object.keys(cfg));
+
   // ═══ Resumen ═══════════════════════════════════════════════════════════════
   server.close();
   const fallas = resultados.filter((r) => !r.ok);

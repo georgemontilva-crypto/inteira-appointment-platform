@@ -227,14 +227,9 @@ async function runAttendanceCronOnce(): Promise<void> {
 
       for (const row of pendingRows) {
         try {
-          await new Promise<void>((resolve) => {
-            client.execute(
-              `INSERT IGNORE INTO reviews (userId, professionalId, appointmentId, rating, comment, isVerified, createdAt, updatedAt)
-               VALUES (?, ?, ?, 5, 'Completada automáticamente', 0, NOW(), NOW())`,
-              [row.clientUserId, row.professionalId, row.id],
-              (err: any) => { if (err) console.error("[Cron] auto-review insert:", err?.message); resolve(); }
-            );
-          });
+          // No se crea ninguna reseña en nombre del cliente: antes se insertaba
+          // una de 5 estrellas ("Completada automáticamente") que inflaba el
+          // promedio y además le impedía dejar la suya.
           await confirmCredits(row.id).catch(() => {});
           await new Promise<void>((resolve) => {
             client.execute(

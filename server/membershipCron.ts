@@ -25,7 +25,7 @@ export async function runMembershipExpiryNotices(): Promise<number> {
        FROM creditBatches b
        JOIN \`users\` u ON u.id = b.userId
       WHERE b.source IN ('plan_basic', 'plan_pro')
-        AND b.expiredEarly = 0 AND b.remaining > 0
+        AND b.expiredEarly = 0 AND b.remaining > 0 AND b.membershipCanceledAt IS NULL
         AND b.expiresAt > NOW()
         AND b.expiresAt <= DATE_ADD(NOW(), INTERVAL ? DAY)
         AND b.expiryNoticeSentAt IS NULL`,

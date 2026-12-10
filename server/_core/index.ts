@@ -439,7 +439,7 @@ async function runStartupMigrations() {
     // ── Seed: ensure admin roles ──────────────────────────────────────────────
     try {
       await db.execute(
-        "UPDATE `users` SET `role` = 'admin' WHERE `email` = 'marketingdedsm@gmail.com' AND `role` != 'admin'"
+        "UPDATE `users` SET `role` = 'admin' WHERE `email` = 'marketingdedsm@gmail.com' AND `role` != 'admin' AND `emailUnverified` = 0"
       );
       console.log("[Migration] Admin role ensured for marketingdedsm@gmail.com");
     } catch (adminErr: any) {
@@ -447,7 +447,7 @@ async function runStartupMigrations() {
     }
     try {
       await db.execute(
-        "UPDATE `users` SET `role` = 'admin' WHERE `email` = 'Adm@inteira.mx' AND `role` != 'admin'"
+        "UPDATE `users` SET `role` = 'admin' WHERE `email` = 'Adm@inteira.mx' AND `role` != 'admin' AND `emailUnverified` = 0"
       );
       console.log("[Migration] Admin role ensured for Adm@inteira.mx");
     } catch (adminErr: any) {
@@ -605,39 +605,9 @@ async function runStartupMigrations() {
       console.error("[Migration] Could not seed test credits:", e?.message);
     }
 
-    // One-time backfill: credit professionals for no-show appointments that have no earning record
-    try {
-      const noShowUnpaid = await new Promise<any[]>((resolve) => {
-        client.execute(
-          `SELECT a.id, a.professionalId, a.durationMinutes, p.tier
-           FROM appointments a
-           JOIN professionals p ON p.id = a.professionalId
-           WHERE a.status = 'no-show'
-             AND NOT EXISTS (
-               SELECT 1 FROM professionalEarnings pe WHERE pe.appointmentId = a.id
-             )`,
-          [],
-          (err: any, results: any) => {
-            if (err) { console.error("[Migration] noshow-backfill select:", err?.message); resolve([]); }
-            else resolve(Array.isArray(results) ? results : []);
-          }
-        );
-      });
-
-      if (noShowUnpaid.length > 0) {
-        console.log(`[Migration] Backfilling ${noShowUnpaid.length} unpaid no-show appointment(s)`);
-        const { creditProfessionalEarning } = await import("../professionalWallet");
-        const { getAppointmentBilling } = await import("../credits");
-        for (const row of noShowUnpaid) {
-          const billing = await getAppointmentBilling(row.id);
-          await creditProfessionalEarning(row.professionalId, row.id, (row.tier ?? "basic") as "basic" | "pro", billing.sessionType, billing.pricingType)
-            .catch((e: any) => console.error(`[Migration] backfill credit apt ${row.id}:`, e?.message));
-          console.log(`[Migration] Backfilled earning for professional ${row.professionalId}, appointment ${row.id}`);
-        }
-      }
-    } catch (e: any) {
-      console.error("[Migration] noshow-backfill failed:", e?.message);
-    }
+    // (Se quitó un 'ajuste de una sola vez' que en realidad corría en cada
+    // arranque y le pagaba al asesor cualquier cita 'no-show' sin ganancia
+    // registrada. El cierre de asistencia ya registra cada caso.)
 
     // Idempotent: ensure every professional has a professionalWallet row
     try {
@@ -929,26 +899,9 @@ async function runStartupMigrations() {
       );
     });
 
-    // ── One-time fix: release orphaned reserved credits for cancelled/no-show appointments ──
-    // Fixes the BEGIN/COMMIT bug where refundCredits silently failed on TiDB
-    await new Promise<void>((resolve) => {
-      client.execute(
-        `UPDATE creditBatches cb
-         JOIN creditTransactions ct ON ct.batchId = cb.id
-         JOIN appointments a ON a.id = ct.appointmentId
-         SET cb.reservedAmount = 0
-         WHERE ct.reason = 'reserved'
-           AND a.status IN ('cancelled', 'canceled', 'no_show', 'no-show')
-           AND cb.reservedAmount > 0`,
-        [],
-        (err: any, result: any) => {
-          if (err) console.error("[Migration] orphaned reservedAmount fix:", err?.message);
-          else if (result?.affectedRows > 0) console.log(`[Migration] Released orphaned reservedAmount on ${result.affectedRows} batch(es)`);
-          else console.log("[Migration] No orphaned reservedAmount found");
-          resolve();
-        }
-      );
-    });
+    // (Se quitó otro 'ajuste de una sola vez' que corría en cada arranque:
+    // ponía en cero TODO lo apartado de un lote si alguna de sus citas estaba
+    // cancelada, liberando también los créditos de citas vigentes.)
 
     // Ensure prepaidCards table exists
     await db.execute(`
@@ -1013,6 +966,25 @@ async function runStartupMigrations() {
     await db.execute("ALTER TABLE `emailOtps` ADD COLUMN `acceptedTerms` BOOLEAN NOT NULL DEFAULT FALSE").catch(() => {});
     // Membresía: aviso 5 días antes de que termine (uno por compra).
     await db.execute("ALTER TABLE `creditBatches` ADD COLUMN `expiryNoticeSentAt` DATETIME NULL").catch(() => {});
+    // Cuentas creadas con correo + contraseña sin comprobar el correo (alta de
+    // asesores). Se limpia la primera vez que el dueño del correo entra con
+    // código o con Google.
+    await db.execute("ALTER TABLE `users` ADD COLUMN `emailUnverified` TINYINT(1) NOT NULL DEFAULT 0").catch(() => {});
+    // Membresía cancelada por la persona: conserva sus créditos, deja el precio de miembro.
+    await db.execute("ALTER TABLE `creditBatches` ADD COLUMN `membershipCanceledAt` DATETIME NULL").catch(() => {});
+    // Reseñas que el sistema escribía solo (5 estrellas) al cerrar una cita
+    // sin calificar. No las escribió nadie: se quitan y se recalculan los
+    // promedios con las reseñas reales. Si ya no queda ninguna, no hace nada.
+    await db
+      .execute("DELETE FROM `reviews` WHERE `comment` = 'Completada automáticamente' AND `isVerified` = 0")
+      .then(() =>
+        db.execute(
+          `UPDATE \`professionals\` p
+              SET p.averageRating = COALESCE((SELECT AVG(r.rating) FROM \`reviews\` r WHERE r.professionalId = p.id), 0),
+                  p.totalReviews  = (SELECT COUNT(*) FROM \`reviews\` r WHERE r.professionalId = p.id)`
+        )
+      )
+      .catch((e: any) => console.warn("[Migration] limpieza de reseñas automáticas:", e?.message));
     console.log("[Migration] reglas de asistencia, cargos y reintegros listas");
 
     // Add reminder15sent column to appointments (tracks 15-min reminder emails)
@@ -1113,42 +1085,8 @@ async function runStartupMigrations() {
       console.warn("[Migration] reset plans:", e?.message);
     }
 
-    // One-time fix v3: recalculate balance from scratch for memoxgamer1993@gmail.com
-    // Previous attempts failed because withdrawalRequests had no matching rows.
-    // Source of truth: SUM(professionalEarnings.netAmount) - SUM(paid withdrawals)
-    try {
-      await new Promise<void>((resolve) => {
-        client.execute(
-          `UPDATE professionalWallet pw
-           JOIN professionals p ON pw.professionalId = p.id
-           JOIN users u ON p.userId = u.id
-           JOIN (
-             SELECT pe.professionalId, COALESCE(SUM(pe.netAmount), 0) AS totalEarned
-             FROM professionalEarnings pe
-             GROUP BY pe.professionalId
-           ) earnings ON earnings.professionalId = p.id
-           LEFT JOIN (
-             SELECT wr.professionalId, COALESCE(SUM(wr.amount), 0) AS totalPaid
-             FROM withdrawalRequests wr
-             WHERE wr.status = 'paid'
-             GROUP BY wr.professionalId
-           ) paid ON paid.professionalId = p.id
-           SET pw.balance      = earnings.totalEarned - COALESCE(paid.totalPaid, 0),
-               pw.totalEarned  = earnings.totalEarned,
-               pw.totalWithdrawn = COALESCE(paid.totalPaid, 0),
-               pw.pendingWithdrawal = 0
-           WHERE u.email = 'memoxgamer1993@gmail.com'`,
-          [],
-          (err: any, result: any) => {
-            if (err) console.warn('[Migration] restore balance v3:', err?.message);
-            else console.log('[Migration] balance restored v3 for memoxgamer1993@gmail.com', JSON.stringify(result));
-            resolve();
-          }
-        );
-      });
-    } catch (e: any) {
-      console.warn('[Migration] restore balance v3 error:', e?.message);
-    }
+    // (Se quitó el recálculo fijo del saldo de una cuenta concreta: corría en
+    // cada arranque y deshacía cualquier cargo descontado a ese asesor.)
 
     // Ensure siteConfig table exists
     await db.execute(`
@@ -1270,11 +1208,32 @@ async function startServer() {
   const { registerDailyWebhook } = await import("../dailyWebhook");
   registerDailyWebhook(app);
   // Configure body parser with larger size limit for file uploads
-  app.use(express.json({ limit: "50mb" }));
-  app.use(express.urlencoded({ limit: "50mb", extended: true }));
+  // Los archivos viajan en base64 dentro del JSON (10 MB de archivo ≈ 14 MB
+  // de texto). 50 MB en todas las rutas era una invitación a saturar la
+  // memoria del servidor con peticiones gigantes.
+  app.use(express.json({ limit: "16mb" }));
+  app.use(express.urlencoded({ limit: "1mb", extended: true }));
 
   // Trust Railway's proxy for correct IP in rate limiter
   app.set("trust proxy", 1);
+  app.disable("x-powered-by");
+
+  // Cabeceras de seguridad básicas en todas las respuestas.
+  app.use((req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    // La app no se muestra dentro de otros sitios (evita clickjacking).
+    res.setHeader("X-Frame-Options", "SAMEORIGIN");
+    res.setHeader("Content-Security-Policy", "frame-ancestors 'self'; base-uri 'self'; object-src 'none'");
+    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    // Cámara y micrófono solo para la app y la sala de video.
+    res.setHeader("Permissions-Policy", "camera=(self \"https://*.daily.co\"), microphone=(self \"https://*.daily.co\"), geolocation=(), payment=(self)");
+    if (process.env.NODE_ENV === "production") {
+      res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+    }
+    // Las respuestas de la API llevan datos personales: que no se guarden en cachés.
+    if (req.path.startsWith("/api/")) res.setHeader("Cache-Control", "no-store");
+    next();
+  });
 
   // Rate limiting
   const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 20, message: "Demasiados intentos" });
@@ -1296,7 +1255,9 @@ async function startServer() {
 
       // Anonymous uploads (new specialist registration) — rate-limit strictly
       if (!user) {
-        const ip = String(req.headers["x-forwarded-for"] ?? req.ip ?? "unknown");
+        // req.ip ya respeta al proxy de confianza; la cabecera cruda la
+        // puede inventar quien llama y así saltarse el límite.
+        const ip = String(req.ip ?? "unknown");
         const now = Date.now();
         const limit = anonUploadLimit.get(ip);
         if (limit && now < limit.resetAt && limit.count >= ANON_UPLOAD_MAX_PER_HOUR) {
@@ -1327,6 +1288,18 @@ async function startServer() {
       const buffer = Buffer.from(base64, "base64");
       if (buffer.length > 10 * 1024 * 1024) {
         return res.status(400).json({ error: "File must be under 10 MB" });
+      }
+      // El tipo lo declara quien sube: se comprueba contra el contenido real
+      // para que no se pueda guardar HTML u otro archivo con etiqueta de imagen.
+      const firma = buffer.subarray(0, 12);
+      const tipoReal =
+        firma[0] === 0xff && firma[1] === 0xd8 && firma[2] === 0xff ? "image/jpeg"
+        : firma.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) ? "image/png"
+        : firma.subarray(0, 4).toString("latin1") === "RIFF" && firma.subarray(8, 12).toString("latin1") === "WEBP" ? "image/webp"
+        : firma.subarray(0, 5).toString("latin1") === "%PDF-" ? "application/pdf"
+        : null;
+      if (tipoReal !== mimeType) {
+        return res.status(400).json({ error: "El archivo no corresponde al tipo indicado. Sube una imagen JPG, PNG o WebP, o un PDF." });
       }
 
       const ext = mimeType.split("/")[1] ?? "jpg";

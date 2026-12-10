@@ -422,6 +422,41 @@ export const appRouter = router({
       }),
 
     /**
+     * Cancelar la membresía. Es una compra única y no reembolsable, así que
+     * cancelar no devuelve dinero: la persona conserva sus créditos hasta su
+     * vencimiento, pero deja de tener precio de miembro y ya no recibe el
+     * aviso de fin de membresía.
+     */
+    cancelMembership: protectedProcedure.mutation(async ({ ctx }) => {
+      const dbConn = await db.getDb();
+      if (!dbConn) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "DB no disponible" });
+      const r = await new Promise<any>((resolve, reject) => {
+        (dbConn as any).$client.execute(
+          `UPDATE creditBatches SET membershipCanceledAt = NOW()
+            WHERE userId = ? AND source IN ('plan_basic', 'plan_pro')
+              AND expiredEarly = 0 AND expiresAt > NOW() AND remaining > 0 AND membershipCanceledAt IS NULL`,
+          [ctx.user.id],
+          (err: any, res: any) => (err ? reject(err) : resolve(res))
+        );
+      });
+      if (Number(r?.affectedRows ?? 0) === 0) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "No tienes una membresía activa." });
+      }
+      const u = await db.getUserById(ctx.user.id);
+      const { createNotification } = await import("./notifications");
+      createNotification({
+        userId: ctx.user.id, type: "info", title: "Cancelaste tu membresía",
+        message: "Tus créditos siguen disponibles hasta su vencimiento; las próximas sesiones se cobran a precio regular. Puedes adquirirla de nuevo cuando quieras.",
+        link: "/suscripcion", audience: "user",
+      }).catch(() => {});
+      if (u?.email) {
+        const { sendMembershipCanceledEmail } = await import("./email");
+        sendMembershipCanceledEmail({ to: u.email, name: u.name ?? "Usuario", userId: ctx.user.id }).catch(() => {});
+      }
+      return { success: true };
+    }),
+
+    /**
      * Completa el registro de quien entró por una vía que no lo pide (Google):
      * fecha de nacimiento, para comprobar la mayoría de edad, y términos.
      */
@@ -484,7 +519,7 @@ export const appRouter = router({
           `SELECT id, source, amount, remaining, reservedAmount, expiresAt, createdAt
              FROM creditBatches
             WHERE userId = ? AND source IN ('plan_basic', 'plan_pro')
-              AND expiredEarly = 0 AND expiresAt > NOW() AND remaining > 0
+              AND expiredEarly = 0 AND expiresAt > NOW() AND remaining > 0 AND membershipCanceledAt IS NULL
             ORDER BY (source = 'plan_pro') DESC, expiresAt DESC`,
           [ctx.user.id],
           (err: any, r: any) => {
@@ -523,7 +558,7 @@ export const appRouter = router({
         client.execute(
           `SELECT DISTINCT source FROM creditBatches
            WHERE userId = ? AND source IN ('plan_basic', 'plan_pro')
-             AND expiredEarly = 0 AND expiresAt > NOW() AND remaining > 0`,
+             AND expiredEarly = 0 AND expiresAt > NOW() AND remaining > 0 AND membershipCanceledAt IS NULL`,
           [ctx.user.id],
           (err: any, results: any) => {
             if (err) { console.error("[hasActiveMembership]", err?.message); resolve([]); }
@@ -911,8 +946,8 @@ export const appRouter = router({
         // el rol de admin) desde un formulario público.
         const newUser = await new Promise<{ id: number }>((resolve, reject) => {
           rawClient.execute(
-            `INSERT INTO \`users\` (\`openId\`, \`email\`, \`name\`, \`password\`, \`role\`, \`loginMethod\`, \`birthDate\`, \`acceptedTermsAt\`, \`createdAt\`, \`updatedAt\`)
-             VALUES (?, ?, ?, ?, 'user', 'email', ?, ?, ?, ?)`,
+            `INSERT INTO \`users\` (\`openId\`, \`email\`, \`name\`, \`password\`, \`role\`, \`loginMethod\`, \`emailUnverified\`, \`birthDate\`, \`acceptedTermsAt\`, \`createdAt\`, \`updatedAt\`)
+             VALUES (?, ?, ?, ?, 'user', 'email', 1, ?, ?, ?, ?)`,
             [openId, email, input.fullName.trim(), hashedPassword, input.birthDate, input.acceptedTerms ? now : null, now, now],
             (err: any, result: any) => {
               if (err) return reject(err);
@@ -1624,14 +1659,30 @@ export const appRouter = router({
         if (!dbConn) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "DB no disponible" });
         const client = (dbConn as any).$client;
 
-        // Si viene appointmentId, verificar que pertenece al usuario y está en estado válido
+        // Solo reseña quien tuvo una sesión realizada con ese especialista.
+        // Antes bastaba con tener cuenta: cualquiera podía calificar a
+        // cualquiera (incluido un asesor a sí mismo) y mover el promedio.
         if (input.appointmentId) {
           const apt = await db.getAppointmentById(input.appointmentId);
-          if (!apt || apt.userId !== ctx.user.id) {
+          if (!apt || Number(apt.userId) !== Number(ctx.user.id) || Number(apt.professionalId) !== Number(input.professionalId)) {
             throw new TRPCError({ code: "FORBIDDEN", message: "Cita no válida" });
           }
-          if (!["completed", "pending_review", "no-show"].includes(apt.status)) {
-            throw new TRPCError({ code: "BAD_REQUEST", message: "Solo puedes reseñar citas completadas" });
+          if (!["completed", "pending_review"].includes(apt.status)) {
+            throw new TRPCError({ code: "BAD_REQUEST", message: "Solo puedes reseñar sesiones realizadas" });
+          }
+        } else {
+          const realizadas = await new Promise<any[]>((resolve) => {
+            client.execute(
+              "SELECT id FROM appointments WHERE userId = ? AND professionalId = ? AND status = 'completed' LIMIT 1",
+              [ctx.user.id, input.professionalId],
+              (err: any, r: any) => resolve(err || !Array.isArray(r) ? [] : r)
+            );
+          });
+          if (realizadas.length === 0) {
+            throw new TRPCError({
+              code: "FORBIDDEN",
+              message: "Podrás dejar tu reseña cuando hayas tenido una sesión con este especialista.",
+            });
           }
         }
 
@@ -3607,9 +3658,50 @@ export const appRouter = router({
 
   // Public routes (no auth required)
   public: router({
+    /**
+     * Reseñas reales para la portada: de sesiones que sí ocurrieron, con buena
+     * calificación y comentario. Solo el nombre de pila y la inicial.
+     */
+    getFeaturedReviews: publicProcedure.query(async () => {
+      const dbInst = await db.getDb();
+      if (!dbInst) return [];
+      const rows = await new Promise<any[]>((resolve) => {
+        (dbInst as any).$client.execute(
+          `SELECT r.rating, r.comment, u.name AS userName, s.name AS specialtyName
+             FROM reviews r
+             JOIN appointments a ON a.id = r.appointmentId AND a.status = 'completed'
+             JOIN users u ON u.id = r.userId
+             JOIN professionals p ON p.id = r.professionalId AND p.status = 'approved'
+             LEFT JOIN specialties s ON s.id = p.specialtyId
+            WHERE r.rating >= 4 AND r.comment IS NOT NULL AND CHAR_LENGTH(TRIM(r.comment)) >= 20
+            ORDER BY r.createdAt DESC
+            LIMIT 6`,
+          [],
+          (err: any, r: any) => {
+            if (err) { console.error("[getFeaturedReviews]", err?.message); resolve([]); }
+            else resolve(Array.isArray(r) ? r : []);
+          }
+        );
+      });
+      return rows.map((r) => {
+        const partes = String(r.userName ?? "").trim().split(/\s+/).filter(Boolean);
+        const nombre = partes[0] ? `${partes[0]}${partes[1] ? ` ${partes[1][0].toUpperCase()}.` : ""}` : "Cliente de Inteira";
+        return {
+          name: nombre,
+          rating: Number(r.rating),
+          comment: String(r.comment).trim().slice(0, 280),
+          specialty: (r.specialtyName as string | null) ?? "",
+        };
+      });
+    }),
+
     getSiteConfig: publicProcedure
-      .input(z.object({ keys: z.array(z.string()) }))
+      .input(z.object({ keys: z.array(z.string().max(64)).max(20) }))
       .query(async ({ input }) => {
+        // Solo claves de contenido público (banners y videos). La tabla es
+        // genérica: sin este filtro cualquiera podía leer cualquier clave.
+        input = { keys: input.keys.filter((k) => /^(home|dashboard|professionals)_[a-z0-9_]+_(url|link)$/.test(k)) };
+        if (input.keys.length === 0) return {} as Record<string, string | null>;
         const dbInst = await db.getDb();
         if (!dbInst) return {} as Record<string, string | null>;
         const client = (dbInst as any).$client;

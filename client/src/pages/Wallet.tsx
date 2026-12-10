@@ -239,7 +239,9 @@ export default function WalletPage() {
   const totalCreditsUsed = Math.abs(
     transactions.filter((tx) => tx.delta < 0).reduce((sum, tx) => sum + tx.delta, 0)
   );
-  const activePlanBatch = activeBatches.find((b) => (b.source as string)?.startsWith("plan_"));
+  const activePlanBatch = activeBatches.find(
+    (b) => (b.source as string)?.startsWith("plan_") && !(b as any).membershipCanceledAt
+  );
 
   return (
     <DashboardLayout>

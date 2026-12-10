@@ -1,3 +1,4 @@
+import { safeInternalPath } from "@/const";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
@@ -37,7 +38,7 @@ export default function Login() {
   useEffect(() => {
     if (!loading && isAuthenticated && user) {
       const params = new URLSearchParams(window.location.search);
-      const returnTo = params.get("returnTo") || sessionStorage.getItem("loginReturnTo") || "";
+      const returnTo = safeInternalPath(params.get("returnTo") || sessionStorage.getItem("loginReturnTo"));
       sessionStorage.removeItem("loginReturnTo");
       if (returnTo) {
         window.location.href = returnTo;
@@ -54,7 +55,7 @@ export default function Login() {
   const handleGoogleLogin = () => {
     const params = new URLSearchParams(window.location.search);
     const returnTo = params.get("returnTo");
-    if (returnTo) sessionStorage.setItem("loginReturnTo", returnTo);
+    if (safeInternalPath(returnTo)) sessionStorage.setItem("loginReturnTo", safeInternalPath(returnTo));
     window.location.href = "/api/auth/google";
   };
 
@@ -95,7 +96,7 @@ export default function Login() {
       const data = await res.json();
       if (!res.ok) { setAuthError(data.error ?? "Código inválido"); return; }
       const qp = new URLSearchParams(window.location.search);
-      const returnTo = qp.get("returnTo") || sessionStorage.getItem("loginReturnTo") || "";
+      const returnTo = safeInternalPath(qp.get("returnTo") || sessionStorage.getItem("loginReturnTo"));
       sessionStorage.removeItem("loginReturnTo");
       window.location.href = returnTo || data.redirectTo || "/dashboard";
     } catch {
@@ -129,7 +130,7 @@ export default function Login() {
         return;
       }
       const qp = new URLSearchParams(window.location.search);
-      const returnTo = qp.get("returnTo") || sessionStorage.getItem("loginReturnTo") || "";
+      const returnTo = safeInternalPath(qp.get("returnTo") || sessionStorage.getItem("loginReturnTo"));
       sessionStorage.removeItem("loginReturnTo");
       window.location.href = returnTo || data.redirectTo || "/dashboard";
     } catch {

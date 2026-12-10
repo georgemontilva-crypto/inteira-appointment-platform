@@ -106,6 +106,8 @@ export const professionals = mysqlTable("professionals", {
 
   /** Momento en que aceptó términos, privacidad y veracidad de los datos */
   acceptedTermsAt: timestamp("acceptedTermsAt"),
+  // 1 = cuenta creada con contraseña sin haber comprobado el correo.
+  emailUnverified: boolean("emailUnverified").default(false).notNull(),
 
   // ── Creencias y comunidad ─────────────────────────────────────────────────
   // Bloque opcional y privado. NO se muestra en el perfil público y, según la

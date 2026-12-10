@@ -1,3 +1,4 @@
+import { PRICING } from "@/lib/pricing";
 import { AdminClinics } from "@/components/AdminClinics";
 import { AttendanceReviews } from "@/components/admin/AttendanceReviews";
 import { useState, useEffect, useRef } from "react";
@@ -3418,179 +3419,47 @@ export default function AdminDashboard() {
         {/* Tab: Planes */}
         {activeTab === "planes" && isFullAdmin && (
           <div className="space-y-6 max-w-3xl">
-            <h2 className="text-xl font-bold" style={{ fontFamily: "Poppins, sans-serif" }}>
-              Planes y sesiones
-            </h2>
-
-            {/* Current plans */}
-            <div className="grid md:grid-cols-3 gap-4">
-              {(plans ?? []).map((plan) => (
-                <Card key={plan.id} className="border-border overflow-hidden">
-                  <CardContent className="p-5">
-                    <div className="flex items-start justify-between gap-2 mb-1">
-                      <h3 className="font-bold">{plan.name}</h3>
-                      <div className="flex items-center gap-1 flex-shrink-0">
-                        <button
-                          title="Editar plan"
-                          onClick={() => {
-                            if (editingPlanId === plan.id) {
-                              setEditingPlanId(null);
-                            } else {
-                              setEditingPlanId(plan.id);
-                              setEditPlanForm({
-                                name: plan.name ?? "",
-                                price: String(plan.price ?? ""),
-                                description: plan.description ?? "",
-                                maxAppointmentsPerMonth: plan.maxAppointmentsPerMonth != null ? String(plan.maxAppointmentsPerMonth) : "",
-                                maxMinutesPerAppointment: plan.maxMinutesPerAppointment != null ? String(plan.maxMinutesPerAppointment) : "",
-                              });
-                            }
-                          }}
-                          className="p-1.5 rounded-lg text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors"
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          title="Desactivar plan"
-                          onClick={() => { if (confirm(`¿Desactivar el plan "${plan.name}"?`)) deletePlanMutation.mutate({ id: plan.id }); }}
-                          className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                    <p className="text-2xl font-bold text-primary mb-2">${plan.price} <span className="text-sm font-normal text-muted-foreground">MXN/mes</span></p>
-                    <div className="space-y-1 text-xs text-muted-foreground">
-                      <p>Citas/mes: {plan.maxAppointmentsPerMonth ?? "Ilimitadas"}</p>
-                      <p>Min/cita: {plan.maxMinutesPerAppointment ?? "Sin límite"}</p>
-                    </div>
-                    {editingPlanId === plan.id && (
-                      <div className="mt-4 pt-4 border-t border-border space-y-2">
-                        <input
-                          type="text"
-                          value={editPlanForm.name}
-                          onChange={(e) => setEditPlanForm((f) => ({ ...f, name: e.target.value }))}
-                          placeholder="Nombre"
-                          className="w-full rounded-lg border border-border p-1.5 text-xs bg-background focus:outline-none focus:ring-1 focus:ring-primary/30"
-                        />
-                        <input
-                          type="number"
-                          value={editPlanForm.price}
-                          onChange={(e) => setEditPlanForm((f) => ({ ...f, price: e.target.value }))}
-                          placeholder="Precio MXN"
-                          className="w-full rounded-lg border border-border p-1.5 text-xs bg-background focus:outline-none focus:ring-1 focus:ring-primary/30"
-                        />
-                        <input
-                          type="number"
-                          value={editPlanForm.maxAppointmentsPerMonth}
-                          onChange={(e) => setEditPlanForm((f) => ({ ...f, maxAppointmentsPerMonth: e.target.value }))}
-                          placeholder="Citas/mes (vacío = ilimitadas)"
-                          className="w-full rounded-lg border border-border p-1.5 text-xs bg-background focus:outline-none focus:ring-1 focus:ring-primary/30"
-                        />
-                        <textarea
-                          value={editPlanForm.description}
-                          onChange={(e) => setEditPlanForm((f) => ({ ...f, description: e.target.value }))}
-                          placeholder="Descripción"
-                          className="w-full rounded-lg border border-border p-1.5 text-xs bg-background focus:outline-none focus:ring-1 focus:ring-primary/30 min-h-[48px] resize-none"
-                        />
-                        <Button
-                          size="sm"
-                          className="w-full gradient-brand text-white border-0 text-xs"
-                          disabled={updatePlanMutation.isPending}
-                          onClick={() => updatePlanMutation.mutate({
-                            id: plan.id,
-                            name: editPlanForm.name || undefined,
-                            price: editPlanForm.price || undefined,
-                            maxAppointmentsPerMonth: editPlanForm.maxAppointmentsPerMonth !== "" ? Number(editPlanForm.maxAppointmentsPerMonth) : null,
-                            description: editPlanForm.description || undefined,
-                          })}
-                        >
-                          {updatePlanMutation.isPending ? "Guardando..." : "Guardar cambios"}
-                        </Button>
-                      </div>
-                    )}
-                  </CardContent>
-                </Card>
-              ))}
+            <div>
+              <h2 className="text-xl font-bold" style={{ fontFamily: "Poppins, sans-serif" }}>
+                Planes y sesiones
+              </h2>
+              <p className="text-sm text-muted-foreground mt-1">
+                Precios vigentes: lo que se cobra en el pago y los créditos que se entregan. Es una vista de
+                consulta: los precios están fijos en el sistema de cobro y cambiarlos requiere una actualización
+                de la aplicación.
+              </p>
             </div>
-
-            {/* Add plan */}
-            <Card className="border-border">
-              <CardHeader>
-                <CardTitle className="text-base flex items-center gap-2">
-                  <Plus className="w-4 h-4 text-primary" />
-                  Nuevo plan
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-xs font-medium mb-1 block">Nombre del plan</label>
-                    <input
-                      type="text"
-                      value={newPlan.name}
-                      onChange={(e) => setNewPlan({ ...newPlan, name: e.target.value })}
-                      placeholder="Ej: Empresarial"
-                      className="w-full rounded-lg border border-border p-2 text-sm bg-background focus:outline-none focus:ring-2 focus:ring-primary/30"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-xs font-medium mb-1 block">Precio (MXN)</label>
-                    <input
-                      type="number"
-                      value={newPlan.price}
-                      onChange={(e) => setNewPlan({ ...newPlan, price: e.target.value })}
-                      placeholder="499"
-                      className="w-full rounded-lg border border-border p-2 text-sm bg-background focus:outline-none focus:ring-2 focus:ring-primary/30"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-xs font-medium mb-1 block">Citas por mes (vacío = ilimitadas)</label>
-                    <input
-                      type="number"
-                      value={newPlan.maxAppointmentsPerMonth}
-                      onChange={(e) => setNewPlan({ ...newPlan, maxAppointmentsPerMonth: e.target.value })}
-                      placeholder="10"
-                      className="w-full rounded-lg border border-border p-2 text-sm bg-background focus:outline-none focus:ring-2 focus:ring-primary/30"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-xs font-medium mb-1 block">Minutos por cita (vacío = sin límite)</label>
-                    <input
-                      type="number"
-                      value={newPlan.maxMinutesPerAppointment}
-                      onChange={(e) => setNewPlan({ ...newPlan, maxMinutesPerAppointment: e.target.value })}
-                      placeholder="60"
-                      className="w-full rounded-lg border border-border p-2 text-sm bg-background focus:outline-none focus:ring-2 focus:ring-primary/30"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label className="text-xs font-medium mb-1 block">Descripción</label>
-                  <textarea
-                    value={newPlan.description}
-                    onChange={(e) => setNewPlan({ ...newPlan, description: e.target.value })}
-                    placeholder="Descripción del plan..."
-                    className="w-full rounded-lg border border-border p-2 text-sm bg-background focus:outline-none focus:ring-2 focus:ring-primary/30 min-h-[60px] resize-none"
-                  />
-                </div>
-                <Button
-                  onClick={() => createPlanMutation.mutate({
-                    name: newPlan.name,
-                    price: newPlan.price,
-                    billingPeriod: newPlan.billingPeriod,
-                    maxAppointmentsPerMonth: newPlan.maxAppointmentsPerMonth ? parseInt(newPlan.maxAppointmentsPerMonth) : undefined,
-                    maxMinutesPerAppointment: newPlan.maxMinutesPerAppointment ? parseInt(newPlan.maxMinutesPerAppointment) : undefined,
-                    description: newPlan.description || undefined,
-                  })}
-                  disabled={!newPlan.name || !newPlan.price || createPlanMutation.isPending}
-                  className="gradient-brand text-white border-0"
-                >
-                  <Plus className="w-4 h-4 mr-2" />
-                  Crear plan
-                </Button>
-              </CardContent>
-            </Card>
+            <div className="rounded-2xl border border-border overflow-hidden bg-white">
+              <table className="w-full text-sm">
+                <thead className="bg-muted/40 text-left text-xs text-muted-foreground">
+                  <tr>
+                    <th className="px-4 py-2.5 font-medium">Producto</th>
+                    <th className="px-4 py-2.5 font-medium text-right">Precio (MXN)</th>
+                    <th className="px-4 py-2.5 font-medium text-right">Créditos</th>
+                    <th className="px-4 py-2.5 font-medium">Qué incluye</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {[
+                    { n: "Sesión Básica", p: PRICING.SESSION_BASIC_MXN, c: PRICING.SESSION_BASIC_MXN, d: "1 sesión de 60 min con especialista Básico" },
+                    { n: "Sesión Premium", p: PRICING.SESSION_PREMIUM_MXN, c: PRICING.SESSION_PREMIUM_MXN, d: "1 sesión de 60 min con especialista Pro" },
+                    { n: "Plan Básico", p: PRICING.PLAN_BASIC_MXN, c: PRICING.PLAN_BASIC_MXN, d: `Membresía: sesiones básicas a $${PRICING.SESSION_BASIC_MEMBER_MXN}` },
+                    { n: "Plan Pro", p: PRICING.PLAN_PRO_MXN, c: PRICING.PLAN_PRO_MXN, d: `Membresía: premium a $${PRICING.SESSION_PREMIUM_MEMBER_MXN.toLocaleString("es-MX")}, básicas a $${PRICING.SESSION_BASIC_MEMBER_MXN}, acceso a Pro` },
+                  ].map((r) => (
+                    <tr key={r.n}>
+                      <td className="px-4 py-3 font-medium">{r.n}</td>
+                      <td className="px-4 py-3 text-right">${r.p.toLocaleString("es-MX")}</td>
+                      <td className="px-4 py-3 text-right">{r.c.toLocaleString("es-MX")}</td>
+                      <td className="px-4 py-3 text-muted-foreground">{r.d}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Pago único, créditos vigentes 60 días, sin renovación automática. De cada sesión el especialista
+              recibe el 70% y la comisión de Inteira es del 30%.
+            </p>
           </div>
         )}
       </div>

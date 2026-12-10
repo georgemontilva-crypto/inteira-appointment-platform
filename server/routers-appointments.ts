@@ -50,7 +50,7 @@ async function getActivePlan(userId: number): Promise<"plan_pro" | "plan_basic" 
     client.execute(
       `SELECT DISTINCT source FROM creditBatches
        WHERE userId = ? AND source IN ('plan_basic', 'plan_pro')
-         AND expiredEarly = 0 AND expiresAt > NOW() AND remaining > 0`,
+         AND expiredEarly = 0 AND expiresAt > NOW() AND remaining > 0 AND membershipCanceledAt IS NULL`,
       [userId],
       (err: any, results: any) => {
         if (err) { console.error("[getActivePlan]", err?.message); resolve([]); }

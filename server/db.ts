@@ -1379,7 +1379,7 @@ export async function getAdminMetrics() {
     // Membresías vigentes: personas con créditos de plan sin vencer. La tabla
     // userSubscriptions ya no la llenan las compras y esto marcaba siempre 0.
     const [r7] = await query(
-      "SELECT COUNT(DISTINCT userId) as activeSubscriptions FROM creditBatches WHERE source IN ('plan_basic','plan_pro') AND expiredEarly = 0 AND remaining > 0 AND expiresAt > NOW() AND ? = ?",
+      "SELECT COUNT(DISTINCT userId) as activeSubscriptions FROM creditBatches WHERE source IN ('plan_basic','plan_pro') AND expiredEarly = 0 AND remaining > 0 AND expiresAt > NOW() AND membershipCanceledAt IS NULL AND ? = ?",
       [1, 1]
     );
 

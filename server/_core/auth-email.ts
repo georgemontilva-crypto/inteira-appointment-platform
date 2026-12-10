@@ -197,6 +197,9 @@ emailAuthRouter.post("/register-otp", async (req: Request, res: Response) => {
 });
 
 // ── POST /api/auth/email/verify-otp ──────────────────────────────────────────
+const MAX_OTP_FAILURES = 5;
+const otpFailures = new Map<string, { count: number; resetAt: number }>();
+
 emailAuthRouter.post("/verify-otp", async (req: Request, res: Response) => {
   const { email, code } = req.body as { email?: string; code?: string };
 
@@ -218,14 +221,40 @@ emailAuthRouter.post("/verify-otp", async (req: Request, res: Response) => {
   });
 
   if (otpRows.length === 0) {
+    // Un código de 6 dígitos se adivina probando. El límite por IP no basta
+    // (se reparte entre muchas conexiones): al quinto fallo para un mismo
+    // correo se anulan sus códigos vigentes y hay que pedir uno nuevo.
+    const ahora = Date.now();
+    const intento = otpFailures.get(email.toLowerCase().trim());
+    const fallos = intento && ahora < intento.resetAt ? intento.count + 1 : 1;
+    otpFailures.set(email.toLowerCase().trim(), { count: fallos, resetAt: intento && ahora < intento.resetAt ? intento.resetAt : ahora + 10 * 60 * 1000 });
+    if (fallos >= MAX_OTP_FAILURES) {
+      otpFailures.delete(email.toLowerCase().trim());
+      await new Promise<void>((resolve) => {
+        client.execute("UPDATE emailOtps SET used = TRUE WHERE email = ? AND used = FALSE", [email], () => resolve());
+      });
+      return res.status(429).json({ error: "Demasiados intentos. Solicita un código nuevo." });
+    }
     return res.status(400).json({ error: "Código inválido o expirado" });
   }
+  otpFailures.delete(email.toLowerCase().trim());
 
   const otp = otpRows[0];
 
   // Marcar OTP como usado
   await new Promise<void>((resolve) => {
     client.execute("UPDATE emailOtps SET used = TRUE WHERE id = ?", [otp.id], () => resolve());
+  });
+
+  // El código prueba que quien entra es el dueño del correo. Si la cuenta se
+  // creó con contraseña sin comprobar el correo (alta de asesores), esa
+  // contraseña pudo ponerla otra persona: se anula.
+  await new Promise<void>((resolve) => {
+    client.execute(
+      "UPDATE users SET password = NULL, emailUnverified = 0 WHERE email = ? AND emailUnverified = 1",
+      [email],
+      () => resolve()
+    );
   });
 
   // Detectar si es usuario nuevo antes del upsert

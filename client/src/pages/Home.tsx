@@ -98,17 +98,14 @@ const steps = [
   { icon: <Video className="w-6 h-6" />, title: "Conéctate en línea", description: "Videollamada integrada desde cualquier dispositivo." },
 ];
 
-const testimonials = [
-  { name: "María González", role: "Emprendedora", rating: 5, comment: "Encontré un asesor legal de confianza en minutos. Excelente experiencia.", specialty: "Legal" },
-  { name: "Carlos Ramírez", role: "Profesional independiente", rating: 5, comment: "Las sesiones de psicología en línea son igual de efectivas que en persona.", specialty: "Psicología" },
-  { name: "Ana Martínez", role: "Directora de empresa", rating: 5, comment: "El asesor financiero me ayudó a estructurar mi negocio. Proceso muy sencillo.", specialty: "Finanzas" },
-];
 
 export default function Home() {
   const { user, isAuthenticated } = useAuth();
   const [, navigate] = useLocation();
   const [loadingPlan, setLoadingPlan] = useState<string | null>(null);
   const { data: plans } = trpc.subscriptionPlan.getAll.useQuery();
+  const { data: featuredReviews } = trpc.public.getFeaturedReviews.useQuery();
+  const testimonials = featuredReviews ?? [];
   const { data: bannersData } = trpc.public.getBanners.useQuery();
   const eventBanners = (bannersData && bannersData.length > 0) ? bannersData : FALLBACK_BANNERS;
   const { data: siteConfig } = trpc.public.getSiteConfig.useQuery({ keys: ["home_hero_banner_url"] });
@@ -557,7 +554,8 @@ export default function Home() {
 
       </div>
 
-      {/* TESTIMONIOS */}
+      {/* TESTIMONIOS — reseñas reales de sesiones realizadas; sin reseñas, no hay sección */}
+      {testimonials.length > 0 && (
       <section className="py-8 md:py-16">
         <div className="w-[95%] mx-auto">
           <div className="mb-6 text-center">
@@ -581,7 +579,7 @@ export default function Home() {
                     </div>
                     <div>
                       <p className="text-xs font-semibold">{t.name}</p>
-                      <p className="text-[10px] text-gray-400">{t.role} · {t.specialty}</p>
+                      <p className="text-[10px] text-gray-400">{t.specialty}</p>
                     </div>
                   </div>
                 </div>
@@ -605,7 +603,7 @@ export default function Home() {
                     </div>
                     <div>
                       <p className="text-sm font-semibold">{t.name}</p>
-                      <p className="text-xs text-gray-400">{t.role} · {t.specialty}</p>
+                      <p className="text-xs text-gray-400">{t.specialty}</p>
                     </div>
                   </div>
                 </CardContent>
@@ -614,6 +612,7 @@ export default function Home() {
           </div>
         </div>
       </section>
+      )}
 
       {/* CTA */}
       <section className="py-8 md:py-16">

@@ -8,6 +8,7 @@ import { trpc } from "@/lib/trpc";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { PRICING, PRICING_DISPLAY } from "@/lib/pricing";
 import { startCheckout, type ProductType } from "@/lib/checkout";
+import { toast } from "sonner";
 
 const PLANES: {
   id: Extract<ProductType, "plan_basic" | "plan_pro">;
@@ -46,8 +47,8 @@ const PLANES: {
 
 /**
  * Mi membresía: qué plan tiene la persona, cuánto le queda y hasta cuándo, y
- * cómo adquirir uno. Una membresía es una compra única: no se renueva sola,
- * así que aquí no hay nada que "cancelar"; termina en la fecha indicada.
+ * cómo adquirir uno. Una membresía es una compra única que no se renueva
+ * sola. Cancelarla quita el precio de miembro; los créditos se conservan.
  */
 export default function SubscriptionPage() {
   const { isAuthenticated } = useAuth();
@@ -55,6 +56,17 @@ export default function SubscriptionPage() {
     enabled: isAuthenticated,
   });
   const [comprando, setComprando] = useState<string | null>(null);
+  const [confirmandoBaja, setConfirmandoBaja] = useState(false);
+  const utils = trpc.useUtils();
+  const cancelar = trpc.user.cancelMembership.useMutation({
+    onSuccess: () => {
+      toast.success("Membresía cancelada", { description: "Tus créditos siguen disponibles hasta su vencimiento." });
+      setConfirmandoBaja(false);
+      utils.user.getSubscription.invalidate();
+      utils.user.getWallet.invalidate();
+    },
+    onError: (e) => toast.error(e.message || "No se pudo cancelar"),
+  });
 
   const comprar = async (id: ProductType) => {
     setComprando(id);
@@ -137,6 +149,14 @@ export default function SubscriptionPage() {
               >
                 Agendar una sesión <ArrowRight className="w-4 h-4" />
               </Link>
+              <div>
+                <button
+                  onClick={() => setConfirmandoBaja(true)}
+                  className="text-xs text-[#dfe6dc] underline underline-offset-2 hover:text-white"
+                >
+                  Cancelar membresía
+                </button>
+              </div>
             </section>
           ) : (
             <section className="rounded-2xl border border-dashed border-gray-200 p-6 text-center space-y-2">
@@ -149,6 +169,35 @@ export default function SubscriptionPage() {
                 <Link href="/wallet" className="text-[#5B6A57] font-medium underline underline-offset-2">wallet</Link>.
               </p>
             </section>
+          )}
+
+          {confirmandoBaja && (
+            <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="baja-titulo">
+              <div className="bg-white rounded-2xl p-6 w-full max-w-sm space-y-4">
+                <h2 id="baja-titulo" className="text-base font-bold text-gray-900">¿Cancelar tu membresía?</h2>
+                <ul className="text-sm text-gray-600 space-y-2 list-disc pl-5">
+                  <li>Conservas tus créditos hasta su fecha de vencimiento.</li>
+                  <li>Las sesiones que apartes desde ahora se cobran a precio regular, sin el descuento de miembro.</li>
+                  <li>La compra no es reembolsable; cancelar no devuelve dinero.</li>
+                </ul>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => setConfirmandoBaja(false)}
+                    disabled={cancelar.isPending}
+                    className="flex-1 h-10 rounded-lg bg-[#5B6A57] text-white text-sm font-semibold"
+                  >
+                    Conservarla
+                  </button>
+                  <button
+                    onClick={() => cancelar.mutate()}
+                    disabled={cancelar.isPending}
+                    className="flex-1 h-10 rounded-lg border border-red-200 text-red-600 text-sm font-medium hover:bg-red-50 disabled:opacity-60"
+                  >
+                    {cancelar.isPending ? "Cancelando…" : "Sí, cancelar"}
+                  </button>
+                </div>
+              </div>
+            </div>
           )}
 
           <section className="space-y-3" aria-label="Planes">

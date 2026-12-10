@@ -635,7 +635,7 @@ function ModeloTrabajo() {
           ))}
         </motion.div>
 
-        <h3 className="text-xl font-bold text-center mb-8" style={{ color: C.brand }}>Niveles de membresía</h3>
+        <h3 className="text-xl font-bold text-center mb-8" style={{ color: C.brand }}>Niveles de especialista</h3>
         <motion.div {...fadeUp} className="grid grid-cols-1 sm:grid-cols-2 gap-6">
           {/* Básico */}
           <div className="rounded-2xl p-8 border-2" style={{ borderColor: `${C.olive}50` }}>
@@ -643,15 +643,15 @@ function ModeloTrabajo() {
               style={{ background: `${C.olive}20`, color: C.brand }}>
               Nivel Básico
             </span>
-            <p className="text-3xl font-extrabold mb-1" style={{ color: C.brand }}>Gratuito</p>
-            <p className="text-sm mb-6" style={{ color: C.nude }}>Para comenzar sin riesgo</p>
+            <p className="text-3xl font-extrabold mb-1" style={{ color: C.brand }}>Sin cuota</p>
+            <p className="text-sm mb-6" style={{ color: C.nude }}>Sesiones de $350 MXN</p>
             {[
+              "Recibes el 70% de cada sesión",
               "Perfil público en la plataforma",
               "Agenda de citas automatizada",
-              "Hasta 10 sesiones activas por mes",
-              "Soporte por correo electrónico",
-              "Acceso a recursos básicos de la comunidad",
-              "Pago semanal automatizado",
+              "Videollamada integrada, o atención en tu consultorio",
+              "Solicitas tu cobro los lunes, desde $500 MXN",
+              "Sin cuota mensual ni costo de entrada",
             ].map((f) => (
               <div key={f} className="flex gap-3 mb-3">
                 <Check className="w-4 h-4 mt-0.5 flex-shrink-0" style={{ color: C.warm }} />
@@ -665,23 +665,19 @@ function ModeloTrabajo() {
             style={{ background: `linear-gradient(145deg, ${C.brand}, #7a8c76)`, border: `2px solid ${C.olive}` }}>
             <div className="absolute top-4 right-4 text-xs font-bold uppercase tracking-wide px-3 py-1 rounded-full text-white"
               style={{ background: C.warm }}>
-              Recomendado
+              Por trayectoria
             </div>
             <span className="inline-block text-xs font-bold uppercase tracking-widest px-3 py-1 rounded-full mb-4"
               style={{ background: "rgba(255,255,255,0.18)", color: "rgba(255,255,255,0.85)" }}>
               Nivel Pro
             </span>
-            <p className="text-3xl font-extrabold mb-1">$299 MXN/mes</p>
-            <p className="text-sm mb-6" style={{ color: C.nude }}>Para crecer sin límites</p>
+            <p className="text-3xl font-extrabold mb-1">Sin cuota</p>
+            <p className="text-sm mb-6" style={{ color: C.nude }}>Sesiones de $1,500 MXN</p>
             {[
               "Todo lo del nivel Básico",
-              "Sesiones ilimitadas por mes",
-              "Perfil destacado en búsquedas",
-              "Acceso completo a formación y talleres",
-              "Comunidad Pro exclusiva",
-              "Soporte prioritario 7 días",
-              "Estadísticas avanzadas de tu práctica",
-              "Acceso a la Biblia Inteira completa",
+              "Recibes el 70% de cada sesión premium",
+              "Para especialistas con mayor trayectoria",
+              "Lo asigna el equipo de Inteira al revisar tu perfil",
             ].map((f) => (
               <div key={f} className="flex gap-3 mb-3">
                 <Check className="w-4 h-4 mt-0.5 flex-shrink-0" style={{ color: C.nude }} />
