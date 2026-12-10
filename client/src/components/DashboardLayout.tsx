@@ -539,6 +539,8 @@ export default function DashboardLayout({ children, title, subtitle, headerRight
                 <span className="absolute top-2 left-2 w-2 h-2 bg-red-500 rounded-full" />
               )}
             </button>
+            {/* Sin sesión no hay cuenta que cerrar ni tarjeta de usuario */}
+            {user && (<>
             <button
               onClick={logout}
               className="hover:bg-red-50 hover:text-red-500 transition-colors"
@@ -557,6 +559,7 @@ export default function DashboardLayout({ children, title, subtitle, headerRight
                 <span className="text-[9px] text-gray-400 flex-shrink-0">v{APP_VERSION}</span>
               </div>
             </div>
+            </>)}
           </div>
         </aside>
 
