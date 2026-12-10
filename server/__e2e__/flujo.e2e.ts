@@ -607,6 +607,66 @@ async function main() {
   const cfg = await llamar(carla).public.getSiteConfig({ keys: ["home_hero_banner_url", "stripe_secret", "admin_notes"] });
   check("Configuración pública: solo entrega claves de contenido", Object.keys(cfg).every((k) => k === "home_hero_banner_url"), Object.keys(cfg));
 
+  // ── Retiros: pedir, pagar y rechazar ──────────────────────────────────────
+  const { isWithdrawalDay } = await import("@shared/policies");
+  const { createWithdrawalRequest } = await import("../professionalWallet");
+  const uRita = await nuevoUsuario("Rita", "professional");
+  const ritaId = await nuevoAsesor(uRita, "basic", "online");
+  await q("INSERT INTO professionalWallet (professionalId, balance, totalEarned, totalWithdrawn, pendingWithdrawal) VALUES (?, 1200, 1200, 0, 0) ON DUPLICATE KEY UPDATE balance = 1200, totalEarned = 1200, totalWithdrawn = 0, pendingWithdrawal = 0", [ritaId]);
+  const pedir = (amount: number) => espera(() => llamar(uRita).professional.requestWithdrawal({ amount, paymentMethod: "clabe", paymentDetails: "012345678901234567" }));
+  const retiros = () => q("SELECT id, status, amount FROM withdrawalRequests WHERE professionalId = ? ORDER BY id", [ritaId]);
+
+  const ajeno = await espera(() => llamar(ana).professional.requestWithdrawal({ amount: 600, paymentMethod: "clabe", paymentDetails: "x" }));
+  check("Retiro: una clienta no puede pedirlo", !ajeno.ok);
+  if (isWithdrawalDay()) {
+    check("Retiro en lunes: menos de $500 se rechaza", !(await pedir(300)).ok);
+    check("Retiro en lunes: más que el saldo se rechaza", !(await pedir(5000)).ok);
+    const ok = await pedir(600);
+    check("Retiro en lunes: $600 con saldo de $1,200 se acepta", ok.ok, !ok.ok ? (ok as any).e?.message : "");
+    check("Retiro: con uno pendiente no se puede pedir otro", !(await pedir(500)).ok);
+  } else {
+    const fuera = await pedir(600);
+    check("Retiro fuera de lunes: se rechaza y no crea solicitud", !fuera.ok && (await retiros()).length === 0, fuera.ok ? "se aceptó" : (fuera as any).e?.message);
+    // El resto del flujo se prueba con una solicitud creada como la crea el servidor en lunes.
+    await createWithdrawalRequest(ritaId, 600, "012345678901234567", "clabe", "012345678901234567");
+  }
+  const [solicitud] = await retiros();
+  check("Retiro pendiente: el saldo no cambia hasta que se paga", (await walletDe(ritaId)) === 1200 && solicitud?.status === "pending", { saldo: await walletDe(ritaId), solicitud });
+
+  const noAdmin = await espera(() => llamar(uRita).admin.approveWithdrawal({ withdrawalId: solicitud.id }));
+  check("Retiro: la propia asesora no puede marcarlo pagado", !noAdmin.ok && (await retiros())[0].status === "pending");
+
+  // Una penalización baja el saldo por debajo de lo pedido: pagar sería pagar de más.
+  await q("UPDATE professionalWallet SET balance = 400 WHERE professionalId = ?", [ritaId]);
+  const sinFondos = await espera(() => llamar(admin).admin.approveWithdrawal({ withdrawalId: solicitud.id }));
+  check(
+    "Retiro: si el saldo ya no alcanza, no se marca pagado ni se descuenta",
+    !sinFondos.ok && (await retiros())[0].status === "pending" && (await walletDe(ritaId)) === 400,
+    { r: sinFondos.ok ? "se pagó" : (sinFondos as any).e?.message, saldo: await walletDe(ritaId) }
+  );
+  const rechazo = await espera(() => llamar(admin).admin.rejectWithdrawal({ withdrawalId: solicitud.id, adminNote: "Saldo insuficiente" }));
+  const trasRechazo = (await q("SELECT balance, pendingWithdrawal FROM professionalWallet WHERE professionalId = ?", [ritaId]))[0];
+  check(
+    "Retiro rechazado: el saldo queda intacto y ya no hay nada pendiente",
+    rechazo.ok && (await retiros())[0].status === "rejected" && Number(trasRechazo.balance) === 400 && Number(trasRechazo.pendingWithdrawal) === 0,
+    trasRechazo
+  );
+
+  await q("UPDATE professionalWallet SET balance = 1200 WHERE professionalId = ?", [ritaId]);
+  await createWithdrawalRequest(ritaId, 700, "012345678901234567", "clabe", "012345678901234567");
+  const segunda = (await retiros())[1];
+  const pago = await espera(() => llamar(admin).admin.approveWithdrawal({ withdrawalId: segunda.id }));
+  const trasPago = (await q("SELECT balance, totalWithdrawn, pendingWithdrawal FROM professionalWallet WHERE professionalId = ?", [ritaId]))[0];
+  check(
+    "Retiro pagado: descuenta $700 del saldo y lo suma a lo retirado",
+    pago.ok && (await retiros())[1].status === "paid" && Number(trasPago.balance) === 500 && Number(trasPago.totalWithdrawn) === 700 && Number(trasPago.pendingWithdrawal) === 0,
+    { r: pago.ok ? "" : (pago as any).e?.message, ...trasPago }
+  );
+  const doblePago = await espera(() => llamar(admin).admin.approveWithdrawal({ withdrawalId: segunda.id }));
+  check("Retiro pagado: marcarlo otra vez no descuenta dos veces", !doblePago.ok && (await walletDe(ritaId)) === 500, await walletDe(ritaId));
+  const rechazarPagado = await espera(() => llamar(admin).admin.rejectWithdrawal({ withdrawalId: segunda.id }));
+  check("Retiro pagado: ya no se puede rechazar", !rechazarPagado.ok && (await retiros())[1].status === "paid");
+
   // ═══ Resumen ═══════════════════════════════════════════════════════════════
   server.close();
   const fallas = resultados.filter((r) => !r.ok);

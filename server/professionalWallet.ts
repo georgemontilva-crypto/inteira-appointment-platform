@@ -473,14 +473,30 @@ export async function approveWithdrawalRequest(withdrawalId: number, paymentProo
     throw new Error("Withdrawal already processed by another request");
   }
 
-  await exec(
+  // El saldo pudo bajar desde que se pidió el retiro (una penalización, por
+  // ejemplo). Antes se descontaba "hasta cero" y el retiro quedaba pagado por
+  // el importe completo: Inteira pagaba de más. Ahora solo se descuenta si el
+  // saldo alcanza; si no, la solicitud vuelve a quedar pendiente.
+  const debito = await exec(
     `UPDATE professionalWallet
-     SET balance = GREATEST(0, balance - ?),
+     SET balance = balance - ?,
          totalWithdrawn = totalWithdrawn + ?,
          pendingWithdrawal = 0
-     WHERE professionalId = ?`,
-    [amount, amount, row.professionalId]
+     WHERE professionalId = ? AND balance >= ?`,
+    [amount, amount, row.professionalId, amount]
   );
+  if ((debito as any)?.affectedRows === 0) {
+    await exec(
+      "UPDATE withdrawalRequests SET status='pending', processedAt=NULL, updatedAt=NOW() WHERE id=? AND status='paid'",
+      [withdrawalId]
+    );
+    const w = await exec("SELECT balance FROM professionalWallet WHERE professionalId = ? LIMIT 1", [row.professionalId])
+      .then((r: any) => (Array.isArray(r) ? r[0] ?? null : null));
+    const saldo = parseFloat(w?.balance ?? "0");
+    throw new Error(
+      `El saldo del asesor ($${saldo.toFixed(2)} MXN) ya no cubre este retiro de $${amount.toFixed(2)} MXN. No lo pagues: recházalo para que pida uno nuevo por su saldo actual.`
+    );
+  }
 
   return { professionalId: row.professionalId, amount };
 }

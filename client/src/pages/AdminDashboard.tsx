@@ -3294,27 +3294,61 @@ export default function AdminDashboard() {
                 (allWithdrawals ?? []).filter((w: any) => w.status === "pending").map((w: any) => (
                   <Card key={w.id} className="border-border">
                     <CardContent className="p-4">
-                      <div className="flex items-start justify-between gap-4">
-                        <div className="flex-1 min-w-0 space-y-1">
-                          <div className="flex items-center gap-2">
-                            <p className="font-semibold text-sm">{w.professionalName}</p>
-                            <Badge className="bg-yellow-100 text-yellow-700 border-0 text-[10px]">Pendiente</Badge>
+                      {/* En el teléfono: los datos arriba y las acciones debajo, a
+                          lo ancho. Antes iban en dos columnas y se encimaban. */}
+                      <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-4">
+                        <div className="flex-1 min-w-0 space-y-2">
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                              <p className="font-semibold text-sm">{w.professionalName}</p>
+                              <p className="text-xs text-muted-foreground break-all">{w.professionalEmail}</p>
+                            </div>
+                            <Badge className="bg-yellow-100 text-yellow-700 border-0 text-[10px] flex-shrink-0">Pendiente</Badge>
                           </div>
-                          <p className="text-xs text-muted-foreground">{w.professionalEmail}</p>
-                          <p className="text-lg font-bold text-primary">${parseFloat(w.amount).toLocaleString("es-MX")} MXN</p>
-                          <div className="text-xs text-muted-foreground space-y-0.5">
-                            <p><span className="font-medium">Método:</span> {w.paymentMethod ?? "CLABE"}</p>
-                            <p><span className="font-medium">Detalles:</span> {w.paymentDetails ?? w.clabe ?? "—"}</p>
-                            {w.notes && <p><span className="font-medium">Nota:</span> {w.notes}</p>}
-                            <p><span className="font-medium">Solicitado:</span> {format(new Date(w.createdAt), "d MMM yyyy 'a las' HH:mm", { locale: es })}</p>
-                          </div>
+                          <p className="text-2xl font-bold text-primary tabular-nums">${parseFloat(w.amount).toLocaleString("es-MX")} <span className="text-sm font-semibold">MXN</span></p>
+                          <dl className="text-xs text-muted-foreground space-y-1.5">
+                            <div className="flex gap-2">
+                              <dt className="font-medium w-20 flex-shrink-0">Método</dt>
+                              <dd className="uppercase">{w.paymentMethod ?? "CLABE"}</dd>
+                            </div>
+                            <div className="flex gap-2 items-start">
+                              <dt className="font-medium w-20 flex-shrink-0 pt-1">Datos</dt>
+                              <dd className="min-w-0 flex-1 flex items-start gap-2">
+                                <span className="font-mono text-[13px] text-foreground break-all pt-0.5">{w.paymentDetails ?? w.clabe ?? "—"}</span>
+                                {(w.paymentDetails ?? w.clabe) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      navigator.clipboard
+                                        .writeText(String(w.paymentDetails ?? w.clabe))
+                                        .then(() => toast.success("Datos de pago copiados"))
+                                        .catch(() => toast.error("No se pudo copiar. Mantén presionado el texto para copiarlo."));
+                                    }}
+                                    className="flex-shrink-0 h-7 px-2 rounded-md border border-border text-[11px] font-medium text-foreground hover:bg-muted"
+                                  >
+                                    Copiar
+                                  </button>
+                                )}
+                              </dd>
+                            </div>
+                            {w.notes && (
+                              <div className="flex gap-2">
+                                <dt className="font-medium w-20 flex-shrink-0">Nota</dt>
+                                <dd className="min-w-0 break-words">{w.notes}</dd>
+                              </div>
+                            )}
+                            <div className="flex gap-2">
+                              <dt className="font-medium w-20 flex-shrink-0">Solicitado</dt>
+                              <dd>{format(new Date(w.createdAt), "d MMM yyyy 'a las' HH:mm", { locale: es })}</dd>
+                            </div>
+                          </dl>
                         </div>
-                        <div className="flex flex-col gap-2 flex-shrink-0 w-52">
+                        <div className="flex flex-col gap-2 w-full md:w-56 md:flex-shrink-0 pt-3 md:pt-0 border-t md:border-t-0 border-border">
                           <label className="text-[10px] text-muted-foreground font-medium">Comprobante (opcional)</label>
                           <input
                             type="file"
                             accept="image/*,application/pdf"
-                            className="text-xs text-muted-foreground file:mr-2 file:py-1 file:px-2 file:rounded file:border-0 file:text-xs file:bg-muted file:text-muted-foreground hover:file:bg-muted/80 cursor-pointer"
+                            className="block w-full min-w-0 text-xs text-muted-foreground file:mr-2 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:bg-muted file:text-foreground hover:file:bg-muted/80 cursor-pointer"
                             onChange={async (e) => {
                               const file = e.target.files?.[0] ?? null;
                               if (!file) {
@@ -3335,7 +3369,7 @@ export default function AdminDashboard() {
                           )}
                           <Button
                             size="sm"
-                            className="gradient-brand text-white border-0"
+                            className="gradient-brand text-white border-0 h-10 md:h-8"
                             disabled={approveWithdrawalMutation.isPending}
                             onClick={() => {
                               if (window.confirm(`¿Confirmar pago de $${parseFloat(w.amount).toLocaleString("es-MX")} MXN a ${w.professionalName}?`)) {
@@ -3355,7 +3389,7 @@ export default function AdminDashboard() {
                           <Button
                             size="sm"
                             variant="outline"
-                            className="border-destructive/30 text-destructive hover:bg-destructive/5"
+                            className="border-destructive/30 text-destructive hover:bg-destructive/5 h-10 md:h-8"
                             onClick={() => {
                               if (rejectingWithdrawalId === w.id) {
                                 setRejectingWithdrawalId(null);
@@ -3402,15 +3436,15 @@ export default function AdminDashboard() {
                 <Card className="border-border">
                   <CardContent className="p-0 divide-y divide-border">
                     {(allWithdrawals ?? []).filter((w: any) => w.status !== "pending").map((w: any) => (
-                      <div key={w.id} className="flex items-center justify-between px-4 py-3">
-                        <div>
-                          <p className="text-sm font-medium">{w.professionalName}</p>
+                      <div key={w.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium truncate">{w.professionalName}</p>
                           <p className="text-xs text-muted-foreground">{w.paymentMethod ?? "CLABE"} · {format(new Date(w.createdAt), "d MMM yyyy", { locale: es })}</p>
                         </div>
-                        <div className="text-right">
-                          <p className="text-sm font-bold">${parseFloat(w.amount).toLocaleString("es-MX")} MXN</p>
-                          <Badge className={`text-[10px] border-0 ${w.status === "paid" ? "bg-emerald-100 text-emerald-700" : "bg-gray-100 text-gray-600"}`}>
-                            {w.status === "paid" ? "Pagado" : w.status}
+                        <div className="text-right flex-shrink-0">
+                          <p className="text-sm font-bold tabular-nums">${parseFloat(w.amount).toLocaleString("es-MX")} MXN</p>
+                          <Badge className={`text-[10px] border-0 ${w.status === "paid" ? "bg-emerald-100 text-emerald-700" : w.status === "rejected" ? "bg-red-50 text-red-700" : "bg-gray-100 text-gray-600"}`}>
+                            {w.status === "paid" ? "Pagado" : w.status === "rejected" ? "Rechazado" : w.status}
                           </Badge>
                         </div>
                       </div>
