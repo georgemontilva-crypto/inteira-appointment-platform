@@ -105,6 +105,7 @@ function baseTemplate(content: string): string {
         .header img { height: 38px; width: auto; object-fit: contain; }
         .body { padding: 40px; }
         .body p { color: #374151; line-height: 1.7; margin: 0 0 16px; }
+        .body p a { color: #4d5f4f; font-weight: 600; }
         .btn { display: inline-block; background: #607562; color: #ffffff !important; text-decoration: none !important; padding: 12px 24px; border-radius: 8px; font-weight: 600; font-size: 13px; margin: 20px 0; }
         .info-box { background: #f5f7f5; border-left: 4px solid #607562; padding: 16px 20px; border-radius: 0 8px 8px 0; margin: 20px 0; }
         .info-box p { margin: 4px 0; font-size: 14px; }
@@ -143,8 +144,10 @@ function formatDateTimeForEmail(date: Date, timezoneOffsetMinutes: number) {
   const dateStr = localDate.toLocaleDateString("es-MX", {
     weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: "UTC",
   });
+  // 24 horas, como en la app. Con "10:00 a.m." las frases que terminan en
+  // la hora quedaban con doble punto ("a las 10:00 a.m..").
   const timeStr = localDate.toLocaleTimeString("es-MX", {
-    hour: "2-digit", minute: "2-digit", timeZone: "UTC",
+    hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "UTC",
   });
   return { dateStr, timeStr };
 }
@@ -232,12 +235,12 @@ export async function sendAppointmentConfirmation(params: {
       <p><strong>Fecha:</strong> ${dateStr}</p>
       <p><strong>Hora:</strong> ${timeStr}</p>
       <p><strong>Duración:</strong> ${params.durationMinutes} minutos</p>
-      <p><strong>Plataforma:</strong> Daily (videollamada integrada)</p>
+      <p><strong>Modalidad:</strong> Videollamada dentro de Inteira</p>
     </div>
     <p>Para unirte a tu cita, haz clic en el siguiente enlace:</p>
     <a href="${params.videoCallLink}" class="btn">Unirse a la videollamada</a>
     <div class="divider"></div>
-    <p style="font-size:13px; color:#6b7280;">Recuerda unirte 5 minutos antes de tu cita. Si necesitas cancelar, hazlo con al menos 4 horas de anticipación desde tu panel de usuario.</p>
+    <p style="font-size:13px; color:#6b7280;">La sala abre 10 minutos antes. Tienes 10 minutos desde la hora de inicio para conectarte; después la sesión se cierra. Si necesitas cancelar, hazlo con al menos 4 horas de anticipación desde tu panel: con menos se descuentan $100 MXN.</p>
   `;
 
   return sendEmail({
@@ -642,7 +645,7 @@ export async function sendAdminNewUserRegistration(params: {
     <div class="info-box">
       <p><strong>Nombre:</strong> ${params.userName}</p>
       <p><strong>Email:</strong> ${params.userEmail}</p>
-      <p><strong>Fecha:</strong> ${new Date().toLocaleDateString("es-MX", { year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" })}</p>
+      <p><strong>Fecha:</strong> ${new Date().toLocaleDateString("es-MX", { year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "America/Mexico_City" })}</p>
     </div>
     <a href="https://inteira.app/admin" class="btn">Ver panel admin</a>
   `;
@@ -744,7 +747,7 @@ export async function sendCreditsDebitedEmail(params: {
   appointmentDate: Date;
 }): Promise<boolean> {
   const dateStr = params.appointmentDate.toLocaleDateString("es-MX", {
-    weekday: "long", year: "numeric", month: "long", day: "numeric",
+    weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: "America/Mexico_City",
   });
   const content = `
     <p>Hola <strong>${params.userName}</strong>,</p>
@@ -789,7 +792,7 @@ export async function sendWithdrawalRequestEmail(params: {
       <p><strong>Método de pago:</strong> ${methodLabels[params.paymentMethod] ?? params.paymentMethod}</p>
       <p><strong>Detalles de pago:</strong> ${params.paymentDetails}</p>
       ${params.notes ? `<p><strong>Nota del profesional:</strong> ${params.notes}</p>` : ""}
-      <p><strong>Fecha de solicitud:</strong> ${new Date().toLocaleDateString("es-MX", { year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" })}</p>
+      <p><strong>Fecha de solicitud:</strong> ${new Date().toLocaleDateString("es-MX", { year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "America/Mexico_City" })}</p>
     </div>
     <a href="https://inteira.app/admin" class="btn">Ver panel admin</a>
   `;
@@ -846,7 +849,7 @@ export async function sendWithdrawalReceivedEmail(params: {
       <p><strong>Monto solicitado:</strong> $${params.amount.toLocaleString("es-MX")} MXN</p>
       <p><strong>Método de pago:</strong> ${methodLabels[params.paymentMethod] ?? params.paymentMethod}</p>
       <p><strong>Detalles:</strong> ${params.paymentDetails}</p>
-      <p><strong>Fecha de solicitud:</strong> ${new Date().toLocaleDateString("es-MX", { year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" })}</p>
+      <p><strong>Fecha de solicitud:</strong> ${new Date().toLocaleDateString("es-MX", { year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "America/Mexico_City" })}</p>
     </div>
     <p>Recibirás otro correo cuando tu retiro haya sido procesado. Si tienes alguna pregunta, responde a este mensaje.</p>
     <a href="https://inteira.app/panel-profesional#ganancias" class="btn">Ver mis ganancias</a>
