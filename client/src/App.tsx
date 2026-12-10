@@ -6,6 +6,7 @@ import { Redirect, Route, Switch } from "wouter";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import { useAuth } from "./_core/hooks/useAuth";
+import { trpc } from "@/lib/trpc";
 import { getLoginUrl } from "./const";
 
 /**
@@ -19,32 +20,87 @@ import { getLoginUrl } from "./const";
 const Home = lazy(() => import("./pages/Home"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 const WaitingRoom = lazy(() => import("./pages/WaitingRoom"));
-const UserDashboard = lazy(() => import("./pages/UserDashboard"));
-const ProfessionalDashboard = lazy(() => import("./pages/ProfessionalDashboard"));
+const cargarUserDashboard = () => import("./pages/UserDashboard");
+const UserDashboard = lazy(cargarUserDashboard);
+const cargarProfessionalDashboard = () => import("./pages/ProfessionalDashboard");
+const ProfessionalDashboard = lazy(cargarProfessionalDashboard);
 const AdminDashboard = lazy(() => import("./pages/AdminDashboard"));
-const ProfessionalsList = lazy(() => import("./pages/ProfessionalsList"));
+const cargarProfessionalsList = () => import("./pages/ProfessionalsList");
+const ProfessionalsList = lazy(cargarProfessionalsList);
 const ProfessionalProfile = lazy(() => import("./pages/ProfessionalProfile"));
 const BookAppointment = lazy(() => import("./pages/BookAppointment"));
 const RegisterProfessional = lazy(() => import("./pages/RegisterProfessional"));
 const Plans = lazy(() => import("./pages/Plans"));
-const WalletPage = lazy(() => import("./pages/Wallet"));
+const cargarWalletPage = () => import("./pages/Wallet");
+const WalletPage = lazy(cargarWalletPage);
 const TermsOfService = lazy(() => import("./pages/TermsOfService"));
 const PrivacyPolicy = lazy(() => import("./pages/PrivacyPolicy"));
-const UserProfile = lazy(() => import("./pages/UserProfile"));
-const Subscription = lazy(() => import("./pages/Subscription"));
+const cargarUserProfile = () => import("./pages/UserProfile");
+const UserProfile = lazy(cargarUserProfile);
+const cargarSubscription = () => import("./pages/Subscription");
+const Subscription = lazy(cargarSubscription);
 const Login = lazy(() => import("./pages/Login"));
 const Registro = lazy(() => import("./pages/Registro"));
 const RegistroTipo = lazy(() => import("./pages/RegistroTipo"));
-const SpecialtiesPage = lazy(() => import("./pages/SpecialtiesPage"));
-const SearchSessions = lazy(() => import("./pages/SearchSessions"));
-const AppointmentsPage = lazy(() => import("./pages/AppointmentsPage"));
+const cargarSpecialtiesPage = () => import("./pages/SpecialtiesPage");
+const SpecialtiesPage = lazy(cargarSpecialtiesPage);
+const cargarSearchSessions = () => import("./pages/SearchSessions");
+const SearchSessions = lazy(cargarSearchSessions);
+const cargarAppointmentsPage = () => import("./pages/AppointmentsPage");
+const AppointmentsPage = lazy(cargarAppointmentsPage);
 const ProfessionalsLanding = lazy(() => import("./pages/ProfessionalsLanding"));
 
-/** Lo que se ve mientras llega el código de la pantalla. */
+/**
+ * El símbolo de carga solo aparece al abrir la app. Una vez dentro, pasar de
+ * una pantalla a otra no debe mostrarlo: si alguna tarda, se ve el fondo de
+ * la app un instante, como en una app instalada.
+ */
+let appAbierta = false;
 function PantallaCargando() {
-  return (
-    <BrandLoader />
-  );
+  return appAbierta ? <div className="app-shell bg-[#F7FAFC]" aria-busy="true" /> : <BrandLoader />;
+}
+
+/**
+ * Trae por adelantado el código de las pantallas principales y los datos que
+ * muestran, en cuanto hay sesión y el navegador está libre. Así cada pestaña
+ * abre al instante en vez de pedir su código y sus datos al tocarla.
+ */
+function Precarga() {
+  const { user, loading } = useAuth();
+  const utils = trpc.useUtils();
+  useEffect(() => {
+    appAbierta = true;
+  }, []);
+  useEffect(() => {
+    if (loading) return;
+    const tarea = () => {
+      cargarSpecialtiesPage();
+      cargarSearchSessions();
+      cargarProfessionalsList();
+      utils.specialty.getAll.prefetch(undefined, { staleTime: 5 * 60_000 }).catch(() => {});
+      if (!user) return;
+      cargarUserDashboard();
+      cargarAppointmentsPage();
+      cargarWalletPage();
+      cargarUserProfile();
+      cargarSubscription();
+      utils.user.getAppointments.prefetch().catch(() => {});
+      utils.user.getWallet.prefetch().catch(() => {});
+      utils.user.getSubscription.prefetch().catch(() => {});
+      utils.user.getProfile.prefetch().catch(() => {});
+      if (user.role === "professional") {
+        cargarProfessionalDashboard();
+        utils.professional.getProfile.prefetch().catch(() => {});
+      }
+    };
+    const ric = (window as any).requestIdleCallback as undefined | ((cb: () => void, o?: { timeout: number }) => number);
+    const id = ric ? ric(tarea, { timeout: 2500 }) : window.setTimeout(tarea, 800);
+    return () => {
+      if (ric) (window as any).cancelIdleCallback?.(id);
+      else window.clearTimeout(id);
+    };
+  }, [loading, user?.id, user?.role, utils]);
+  return null;
 }
 
 // Las especialidades son públicas: quien llega sin sesión puede explorar y
@@ -167,6 +223,7 @@ function App() {
       <ThemeProvider defaultTheme="light">
         <TooltipProvider>
           <Toaster richColors position="top-right" />
+          <Precarga />
           <Suspense fallback={<PantallaCargando />}>
             <Router />
           </Suspense>

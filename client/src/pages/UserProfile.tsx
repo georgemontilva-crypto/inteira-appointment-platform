@@ -109,7 +109,9 @@ export default function UserProfile() {
   const profileImage = (profile as any)?.profileImage ?? null;
   const initials = (name || profile?.name)?.charAt(0)?.toUpperCase() ?? "U";
 
-  if (loading || loadingProfile) {
+  // Solo se espera a saber si hay sesión; los datos del perfil rellenan la
+  // pantalla cuando llegan, sin taparla con el símbolo de carga.
+  if (loading) {
     return (
       <BrandLoader />
     );
