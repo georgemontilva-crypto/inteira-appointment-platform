@@ -49,10 +49,12 @@ function PantallaCargando() {
   );
 }
 
+// Las especialidades son públicas: quien llega sin sesión puede explorar y
+// solo se le pide entrar al apartar. Antes veía aquí la página para asesores
+// (con su video obligatorio), que no es lo que buscaba.
 function EspecialidadesRoute() {
-  const { user, loading } = useAuth();
+  const { loading } = useAuth();
   if (loading) return <PantallaCargando />;
-  if (!user) return <ProfessionalsLanding />;
   return <SpecialtiesPage />;
 }
 

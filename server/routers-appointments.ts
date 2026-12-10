@@ -876,7 +876,7 @@ export const appointmentRouter = router({
           days: REFUND_CREDIT_DAYS,
           charge: CLIENT_LATE_CANCEL_FEE_MXN,
           note: "cancelación con menos de 4 h",
-          chargeNote: `Cargo de $${CLIENT_LATE_CANCEL_FEE_MXN} por cancelar con menos de ${LATE_CANCEL_HOURS} h`,
+          chargeNote: `cargo de $${CLIENT_LATE_CANCEL_FEE_MXN}`,
         });
         refunded = r.refunded;
         refundExpiresAt = r.expiresAt;
@@ -1073,12 +1073,22 @@ export const appointmentRouter = router({
 
       // El código de llegada solo lo ve el cliente de la cita.
       const esElCliente = Number(appointment.userId) === Number(ctx.user.id);
-      const { checkinCode, ...resto } = appointment as any;
+      const { checkinCode, videoCallUrlUser, videoCallUrlProfessional, ...resto } = appointment as any;
+      // Cada quien recibe solo su propio enlace a la sala (el del asesor lleva
+      // permisos de anfitrión) y del asesor solo lo que es público.
+      const enlacePropio = esElCliente ? videoCallUrlUser : videoCallUrlProfessional;
+      const p: any = professional;
 
       return {
         ...resto,
+        videoCallLink: enlacePropio ?? resto.videoCallLink ?? null,
         checkinCode: esElCliente ? checkinCode ?? null : null,
-        professional,
+        professional: p
+          ? {
+              id: p.id, userId: p.userId, slug: p.slug, specialtyId: p.specialtyId, tier: p.tier,
+              profilePhoto: p.profilePhoto, bio: p.bio, averageRating: p.averageRating, totalReviews: p.totalReviews,
+            }
+          : null,
         user: {
           name: user?.name,
           email: user?.email,

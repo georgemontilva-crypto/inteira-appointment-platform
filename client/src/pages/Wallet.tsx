@@ -1,3 +1,5 @@
+import { startCheckout, type ProductType } from "@/lib/checkout";
+import { creditosPorVencer } from "@/lib/pricing";
 import { trpc } from "@/lib/trpc";
 import { PRICING, PRICING_DISPLAY } from "@/lib/pricing";
 import { useAuth } from "@/_core/hooks/useAuth";
@@ -73,23 +75,18 @@ function BatchStatusBadge({ batch }: { batch: { remaining: number; expiresAt: st
   return <Badge className="bg-emerald-100 text-emerald-700 border-0 text-[10px]">Activo</Badge>;
 }
 
-async function redirectToStripeCheckout(productType: string, discountCode?: string) {
-  try {
-    const res = await fetch("/api/stripe/create-checkout", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ productType, ...(discountCode ? { discountCode } : {}) }),
-    });
-    const data = await res.json();
-    if (data.url) {
-      window.location.href = data.url;
-    } else {
-      throw new Error(data.error ?? "Error desconocido");
-    }
-  } catch (err) {
-    toast.error("Error al iniciar el pago. Intenta de nuevo.");
-    console.error("[Stripe] Error:", err);
-  }
+/** Los movimientos antiguos guardaron identificadores internos; aquí se muestran con su nombre. */
+const NOMBRES_INTERNOS: Record<string, string> = {
+  plan_basic: "Plan Básico",
+  plan_pro: "Plan Pro",
+  individual_basic: "Sesión Básica",
+  individual_premium: "Sesión Premium",
+  admin_grant: "créditos de cortesía",
+  test_20: "créditos de prueba",
+};
+function descripcionMovimiento(tx: { description?: string | null; reason: string }): string {
+  const texto = tx.description ?? REASON_LABELS[tx.reason] ?? "Movimiento";
+  return texto.replace(/\b(plan_basic|plan_pro|individual_basic|individual_premium|admin_grant|test_20)\b/g, (m) => NOMBRES_INTERNOS[m] ?? m);
 }
 
 export default function WalletPage() {
@@ -191,7 +188,7 @@ export default function WalletPage() {
     if (!user?.id) return;
     setBuyingSession(sessionType);
     const code = discountResult?.valid ? discountCode.trim() : undefined;
-    await redirectToStripeCheckout(sessionType, code);
+    await startCheckout(sessionType as ProductType, code);
     setBuyingSession(null);
   };
 
@@ -269,14 +266,16 @@ export default function WalletPage() {
                   ⏳ {wallet!.reservedCredits.toLocaleString("es-MX")} retenidos en citas pendientes
                 </p>
               )}
-              {nextExpiry && (() => {
-                const daysLeft = differenceInDays(nextExpiry, new Date());
-                if (daysLeft > 10 || balance === 0) return null;
+              {(() => {
+                // Solo lo que de verdad vence pronto, no todo el saldo.
+                const pv = creditosPorVencer(batches as any, 10);
+                if (pv.cantidad === 0 || !pv.fecha) return null;
+                const daysLeft = differenceInDays(pv.fecha, new Date());
                 return (
                   <p className="text-amber-300 text-xs mt-1.5 flex items-center gap-1.5">
                     <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" />
-                    Créditos vencen el {format(nextExpiry, "d 'de' MMMM", { locale: es })}
-                    {" "}({daysLeft <= 0 ? "hoy" : `${daysLeft}d`})
+                    {pv.cantidad.toLocaleString("es-MX")} créditos vencen el {format(pv.fecha, "d 'de' MMMM", { locale: es })}
+                    {" "}({daysLeft <= 0 ? "hoy" : daysLeft === 1 ? "mañana" : `en ${daysLeft} días`})
                   </p>
                 );
               })()}
@@ -316,9 +315,9 @@ export default function WalletPage() {
               </p>
             </div>
             <div className="rounded-xl border border-gray-100 p-4">
-              <p className="text-xs text-gray-400 mb-1">Plan activo</p>
+              <p className="text-xs text-gray-400 mb-1">Membresía</p>
               {activePlanBatch ? (
-                <div className="flex items-center gap-2 mt-0.5">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-0.5">
                   <span className="text-sm font-semibold text-gray-900">
                     {activePlanBatch.source === "plan_pro" ? "Pro" : "Básico"}
                   </span>
@@ -327,7 +326,7 @@ export default function WalletPage() {
                   </span>
                 </div>
               ) : (
-                <p className="text-sm text-gray-400 mt-0.5">Sin plan</p>
+                <p className="text-sm text-gray-400 mt-0.5">Sin membresía</p>
               )}
             </div>
           </div>
@@ -339,14 +338,14 @@ export default function WalletPage() {
             <div className="rounded-xl border border-gray-100 p-5">
               <h2 className="text-sm font-semibold text-gray-900 mb-4 flex items-center gap-2">
                 <ShoppingCart className="w-4 h-4 text-[#5B6A57]" />
-                Planes disponibles
+                Comprar créditos
               </h2>
               <div className="divide-y divide-gray-50">
                 {[
-                  { type: "individual_basic",   label: "Sesión Básica",    sub: `$${PRICING.SESSION_BASIC_MXN} MXN · créditos para 1 sesión` },
-                  { type: "individual_premium",  label: "Sesión Premium",   sub: "$1,500 MXN · créditos para 1 sesión" },
-                  { type: "plan_basic",          label: "Plan Básico",      sub: "Suscripción mensual" },
-                  { type: "plan_pro",            label: "Plan Pro",         sub: "Suscripción mensual · acceso completo" },
+                  { type: "individual_basic",   label: "Sesión Básica",    sub: `${PRICING_DISPLAY.SESSION_BASIC} MXN · créditos para 1 sesión` },
+                  { type: "individual_premium",  label: "Sesión Premium",   sub: `${PRICING_DISPLAY.SESSION_PREMIUM} MXN · créditos para 1 sesión con especialista Pro` },
+                  { type: "plan_basic",          label: "Plan Básico",      sub: `${PRICING_DISPLAY.PLAN_BASIC} MXN · membresía, 4 sesiones básicas` },
+                  { type: "plan_pro",            label: "Plan Pro",         sub: `${PRICING_DISPLAY.PLAN_PRO} MXN · membresía, acceso a especialistas Pro` },
                 ].map(({ type, label, sub }) => (
                   <div key={type} className="flex items-center justify-between py-3">
                     <div>
@@ -359,14 +358,14 @@ export default function WalletPage() {
                       onClick={() => handleBuySession(type)}
                       disabled={buyingSession !== null}
                     >
-                      {buyingSession === type ? "..." : "Comprar"}
+                      {buyingSession === type ? "Abriendo…" : "Comprar"}
                     </Button>
                   </div>
                 ))}
               </div>
               <p className="text-[10px] text-gray-400 mt-3 flex items-center gap-1">
                 <svg width="10" height="10" viewBox="0 0 24 24" fill="none"><path d="M12 22C6.477 22 2 17.523 2 12S6.477 2 12 2s10 4.477 10 10-4.477 10-10 10zm-1-7v2h2v-2h-2zm0-8v6h2V7h-2z" fill="currentColor"/></svg>
-                Pago seguro con Stripe
+                Pago único y seguro con Stripe. Sin renovación automática; los créditos vencen a los 60 días.
               </p>
             </div>
 
@@ -395,7 +394,7 @@ export default function WalletPage() {
                       </div>
                       <div className="flex-1 min-w-0">
                         <p className="text-xs font-medium text-gray-800 truncate">
-                          {tx.description ?? REASON_LABELS[tx.reason]}
+                          {descripcionMovimiento(tx)}
                         </p>
                         <p className="text-[10px] text-gray-400">
                           {format(new Date(tx.createdAt), "d MMM yyyy · HH:mm", { locale: es })}

@@ -1,3 +1,4 @@
+import { creditosPorVencer } from "@/lib/pricing";
 import { useState } from "react";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { trpc } from "@/lib/trpc";
@@ -277,10 +278,9 @@ export default function UserDashboard() {
   const nextExpiry = walletData?.nextExpiry
     ? new Date(walletData.nextExpiry)
     : null;
-  const creditsExpiringSoon =
-    nextExpiry &&
-    nextExpiry.getTime() - Date.now() < 10 * 24 * 60 * 60 * 1000 &&
-    creditBalance > 0;
+  // Solo los créditos de los lotes que vencen pronto, no todo el saldo.
+  const porVencer = creditosPorVencer((walletData as any)?.batches, 10);
+  const creditsExpiringSoon = porVencer.cantidad > 0;
 
   const handleCancel = (aptId: number) => {
     setCancelingId(aptId);
@@ -339,7 +339,7 @@ export default function UserDashboard() {
               <p className="text-base font-semibold text-gray-900 truncate">
                 {greeting}, {firstName}
               </p>
-              <p className="text-xs text-gray-400 capitalize mt-0.5">{todayFormatted}</p>
+              <p className="text-xs text-gray-400 first-letter:uppercase mt-0.5">{todayFormatted}</p>
             </div>
             <div className="flex items-center gap-2 flex-shrink-0">
               <div className="flex items-center gap-1.5 bg-[#5B6A57]/10 text-[#5B6A57] rounded-full px-3 py-1.5">
@@ -399,12 +399,12 @@ export default function UserDashboard() {
           )}
 
           {/* CREDITS EXPIRY ALERT */}
-          {creditsExpiringSoon && nextExpiry && (
+          {creditsExpiringSoon && porVencer.fecha && (
             <div className="flex items-center gap-3 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5">
               <AlertCircle className="w-4 h-4 text-amber-500 flex-shrink-0" />
               <p className="text-sm text-amber-800 flex-1 min-w-0">
-                {creditBalance.toLocaleString("es-MX")} créditos vencen{" "}
-                {formatDistanceToNow(nextExpiry, { addSuffix: true, locale: es })}
+                {porVencer.cantidad.toLocaleString("es-MX")} créditos vencen{" "}
+                {formatDistanceToNow(porVencer.fecha, { addSuffix: true, locale: es })}
               </p>
               <Button
                 size="sm"
@@ -544,6 +544,9 @@ export default function UserDashboard() {
                     { id: 4, name: "Coaching de vida" },
                   ]
                 )
+                  // Primero las que tienen especialistas disponibles.
+                  .slice()
+                  .sort((a: any, b: any) => (b.professionalCount ?? 0) - (a.professionalCount ?? 0))
                   .slice(0, 4)
                   .map((s) => (
                     <button
@@ -560,7 +563,10 @@ export default function UserDashboard() {
                         <p className="text-xs font-semibold text-gray-900 leading-tight">{s.name}</p>
                         {(s as any).professionalCount != null && (
                           <p className="text-[10px] text-gray-400 mt-0.5">
-                            {(s as any).professionalCount} profesionales
+                            {(() => {
+                              const n = Number((s as any).professionalCount ?? 0);
+                              return n === 0 ? "Próximamente" : n === 1 ? "1 especialista" : `${n} especialistas`;
+                            })()}
                           </p>
                         )}
                       </div>
@@ -586,7 +592,7 @@ export default function UserDashboard() {
               className="text-white flex-shrink-0 border-0 hover:opacity-90"
               style={{ backgroundColor: "#A7774E" }}
             >
-              Explorar profesionales
+              Explorar especialistas
               <ArrowRight className="w-4 h-4 ml-1.5" />
             </Button>
           </div>

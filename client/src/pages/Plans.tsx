@@ -32,31 +32,31 @@ const PLANS = [
     id: "basico",
     name: "Plan Básico",
     price: PRICING_DISPLAY.PLAN_BASIC,
-    period: "MXN/mes",
-    savings: "Ahorra 30% vs compra individual",
+    period: "MXN · pago único",
+    savings: "Ahorra 30% en sesiones básicas",
     popular: false,
     features: [
-      "980 créditos mensuales",
-      "Equivalente a 4 asesorías básicas",
+      "980 créditos",
+      "Alcanza para 4 sesiones básicas (245 c/u en lugar de 350)",
       "Vigencia de 60 días",
-      "Acceso a todas las especialidades",
-      "Soporte por email",
+      "Todas las especialidades",
+      "Sin renovación automática",
     ],
   },
   {
     id: "pro",
     name: "Plan Pro",
     price: PRICING_DISPLAY.PLAN_PRO,
-    period: "MXN/mes",
-    savings: "Ahorra 52% vs compra individual",
+    period: "MXN · pago único",
+    savings: "Sesiones premium a 1,250 en lugar de 1,500",
     popular: true,
     features: [
-      "2,500 créditos mensuales",
-      "Equivalente a 2 asesorías premium",
+      "2,500 créditos",
+      "Alcanza para 2 sesiones premium, o 10 básicas",
       "Vigencia de 60 días",
-      "Acceso prioritario a expertos",
-      "Soporte 24/7 prioritario",
-      "Acceso a comunidad exclusiva",
+      "Acceso a especialistas Pro",
+      "Sesiones básicas a 245 en lugar de 350",
+      "Sin renovación automática",
     ],
   },
 ];
@@ -77,21 +77,22 @@ const INDIVIDUAL = [
 const FAQ = [
   {
     q: "¿Qué son los créditos?",
-    a: "Los créditos son la moneda interna de Inteira. Cada sesión consume créditos según su tipo: una sesión básica cuesta 350 créditos y una premium cuesta 1,500 créditos.",
+    a: "Los créditos son la moneda interna de Inteira: 1 crédito equivale a $1 MXN. Una sesión básica cuesta 350 créditos y una premium 1,500. Con una membresía activa cuestan 245 y 1,250.",
   },
   {
     q: "¿Qué pasa si no uso todos mis créditos?",
-    a: "Los créditos tienen una vigencia de 60 días desde la fecha de compra del plan. Los créditos no utilizados dentro de ese período no se acumulan para el siguiente mes.",
+    a: "Los créditos tienen una vigencia de 60 días naturales desde la fecha de compra. Los que no uses en ese periodo vencen. Son personales, no transferibles y no canjeables por dinero.",
   },
   {
-    q: "¿Puedo cancelar mi suscripción en cualquier momento?",
-    a: "Sí. Puedes cancelar tu suscripción en cualquier momento desde tu panel de usuario. El plan permanecerá activo hasta el final del período pagado.",
+    q: "¿La membresía se cobra cada mes?",
+    a: "No. Es un pago único: no se renueva ni genera cobros automáticos. Te avisamos 5 días antes de que termine y, si quieres continuar, la adquieres de nuevo.",
   },
 ];
 
 const NORMAS = [
-  { q: "¿Puedo reprogramar una cita?", a: "Sí, puedes reprogramar con al menos 4 horas de anticipación sin costo." },
-  { q: "¿Qué pasa si cancelo tarde?", a: "Las cancelaciones con menos de 4 horas de anticipación consumen el crédito de la sesión." },
+  { q: "¿Puedo cambiar la fecha de una cita?", a: "Cancélala con al menos 4 horas de anticipación: recuperas todos tus créditos y puedes apartar otro horario." },
+  { q: "¿Qué pasa si cancelo tarde?", a: "Con menos de 4 horas de anticipación se descuentan $100 MXN y el resto se te reintegra en créditos con vigencia de 15 días." },
+  { q: "¿Y si no me conecto?", a: "Tienes 10 minutos desde la hora de inicio. Después la sesión se cierra y se cobra completa. Si quien no se conecta es el especialista, te reintegramos el 100%." },
   { q: "¿Cómo se realizan las sesiones?", a: "Las sesiones se realizan por videollamada integrada directamente en la plataforma, sin necesidad de apps externas." },
   { q: "¿Los especialistas están verificados?", a: "Sí, todos los especialistas pasan por un proceso de verificación de credenciales antes de ser aprobados." },
   { q: "¿Puedo solicitar reembolso?", a: "Los créditos no son reembolsables en efectivo, pero pueden usarse en cualquier especialidad disponible." },
@@ -143,13 +144,13 @@ export default function Plans() {
     <DashboardLayout>
       <div className="p-4 md:p-6">
         <h1 className="text-xl font-medium text-[#333333] mb-1">Planes y precios</h1>
-        <p className="text-sm text-[#93A295] mb-6">Sin contratos. Cancela cuando quieras.</p>
+        <p className="text-sm text-[#93A295] mb-6">Pago único, sin contratos ni renovación automática.</p>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start">
           {/* COLUMNA IZQUIERDA — planes */}
           <div>
             {/* SUSCRIPCIONES */}
-            <p className="text-[10px] font-medium text-[#93A295] tracking-widest uppercase mb-4">Suscripciones mensuales</p>
+            <p className="text-[10px] font-medium text-[#93A295] tracking-widest uppercase mb-4">Membresías</p>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">
               {PLANS.map((plan) => (
                 <div key={plan.id} className={`bg-white rounded-2xl p-5 relative ${plan.popular ? "border-2 border-[#607562]" : "border border-[rgba(96,117,98,0.2)]"}`}>
@@ -159,7 +160,7 @@ export default function Plans() {
                   <p className="text-[15px] font-medium text-[#333333] mb-1">{plan.name}</p>
                   <div className="flex items-baseline gap-1 mb-1">
                     <span className="text-[28px] font-medium text-[#3d4e3f]">{plan.price}</span>
-                    <span className="text-sm text-[#93A295]">MXN/mes</span>
+                    <span className="text-sm text-[#93A295]">{plan.period}</span>
                   </div>
                   <span className="inline-block bg-[rgba(96,117,98,0.1)] text-[#607562] text-[10px] font-medium px-2 py-0.5 rounded-full mb-4">{plan.savings}</span>
                   <ul className="space-y-2 mb-5">
@@ -176,7 +177,7 @@ export default function Plans() {
                     className={`w-full py-2.5 rounded-xl text-[13px] font-medium transition-opacity cursor-pointer border-none ${plan.popular ? "bg-[#607562] text-white hover:opacity-90" : "bg-white text-[#607562] hover:bg-[#f0f4f0]"}`}
                     style={{ border: plan.popular ? "none" : "0.5px solid rgba(96,117,98,0.4)" }}
                   >
-                    {loadingPlan === plan.name ? "Procesando..." : `Comenzar con ${plan.name}`}
+                    {loadingPlan === plan.name ? "Procesando..." : `Adquirir ${plan.name}`}
                   </button>
                 </div>
               ))}

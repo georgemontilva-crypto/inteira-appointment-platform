@@ -843,12 +843,12 @@ async function runStartupMigrations() {
 
     // Sanitize any source values not in the new enum before modifying the column
     await db.execute(
-      "UPDATE `creditBatches` SET `source` = 'purchase' WHERE `source` NOT IN ('purchase','plan','plan_basic','plan_pro','individual_basic','individual_premium','admin_grant','test_20','bonus','referral')"
+      "UPDATE `creditBatches` SET `source` = 'purchase' WHERE `source` NOT IN ('purchase','plan','plan_basic','plan_pro','individual_basic','individual_premium','admin_grant','test_20','bonus','referral','refund')"
     ).catch(() => {});
 
     // Expand creditBatches source enum to include admin_grant
     await db.execute(
-      "ALTER TABLE `creditBatches` MODIFY COLUMN `source` ENUM('purchase','plan','plan_basic','plan_pro','individual_basic','individual_premium','admin_grant','test_20','bonus','referral') NOT NULL DEFAULT 'purchase'"
+      "ALTER TABLE `creditBatches` MODIFY COLUMN `source` ENUM('purchase','plan','plan_basic','plan_pro','individual_basic','individual_premium','admin_grant','test_20','bonus','referral','refund') NOT NULL DEFAULT 'purchase'"
     ).catch(() => {});
     console.log("[Migration] creditBatches source enum expanded");
 

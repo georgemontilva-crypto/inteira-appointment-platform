@@ -438,11 +438,46 @@ export const appRouter = router({
         return { success: true, name: fullName };
       }),
 
+    /**
+     * Membresía vigente de la persona, o null.
+     *
+     * Una membresía es una compra de plan: da créditos con vigencia de 60 días
+     * y precio de miembro mientras le queden créditos. No se renueva sola. Se
+     * lee de los lotes de créditos, que es lo que de verdad decide el precio al
+     * apartar; antes se leía de una tabla que las compras ya no llenan, y el
+     * perfil decía "Sin plan" a quien sí tenía uno.
+     */
     getSubscription: protectedProcedure.query(async ({ ctx }) => {
-      const subscription = await db.getUserSubscription(ctx.user.id);
-      if (!subscription) return null;
-      const plan = await db.getSubscriptionPlanById(subscription.planId);
-      return { ...subscription, planName: plan?.name ?? null };
+      const dbConn = await db.getDb();
+      if (!dbConn) return null;
+      const rows = await new Promise<any[]>((resolve) => {
+        (dbConn as any).$client.execute(
+          `SELECT id, source, amount, remaining, reservedAmount, expiresAt, createdAt
+             FROM creditBatches
+            WHERE userId = ? AND source IN ('plan_basic', 'plan_pro')
+              AND expiredEarly = 0 AND expiresAt > NOW() AND remaining > 0
+            ORDER BY (source = 'plan_pro') DESC, expiresAt DESC`,
+          [ctx.user.id],
+          (err: any, r: any) => {
+            if (err) { console.error("[getSubscription]", err?.message); resolve([]); }
+            else resolve(Array.isArray(r) ? r : []);
+          }
+        );
+      });
+      const b = rows[0];
+      if (!b) return null;
+      const esPro = b.source === "plan_pro";
+      return {
+        plan: b.source as "plan_basic" | "plan_pro",
+        planName: esPro ? "Plan Pro" : "Plan Básico",
+        status: "active" as const,
+        startDate: b.createdAt,
+        endDate: b.expiresAt,
+        creditsTotal: Number(b.amount),
+        creditsRemaining: Math.max(0, Number(b.remaining) - Number(b.reservedAmount ?? 0)),
+        /** La compra no se renueva ni genera cobros automáticos. */
+        autoRenews: false,
+      };
     }),
 
     getAppointments: protectedProcedure.query(async ({ ctx }) => {

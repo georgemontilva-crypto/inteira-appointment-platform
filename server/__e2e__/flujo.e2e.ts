@@ -261,7 +261,7 @@ async function main() {
     const r = await cita(u, proId, fechaLocal(diasAdelante, hora));
     if (!r.ok) throw new Error("no se pudo apartar: " + (r as any).e?.message);
     const [fila] = await q("SELECT * FROM appointments WHERE userId = ? AND appointmentDate = ?", [u.id, fechaLocal(diasAdelante, hora)]);
-    await q("UPDATE appointments SET appointmentDate = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 4 HOUR) - INTERVAL ? SECOND WHERE id = ?", [fila.id % 50, fila.id]);
+    await q("UPDATE appointments SET appointmentDate = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 4 HOUR) - INTERVAL ? SECOND WHERE id = ?", [(fila.id % 50) * 20, fila.id]);
     const [movida] = await q("SELECT * FROM appointments WHERE id = ?", [fila.id]);
     return movida;
   };
@@ -532,7 +532,7 @@ async function main() {
     const r = await cita(u, profesional, fechaLocal(dias, hora));
     if (!r.ok) throw new Error("no se pudo apartar: " + (r as any).e?.message);
     const [fila] = await q("SELECT * FROM appointments WHERE userId = ? AND professionalId = ? AND appointmentDate = ?", [u.id, profesional, fechaLocal(dias, hora)]);
-    await q("UPDATE appointments SET appointmentDate = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 4 HOUR) - INTERVAL ? SECOND WHERE id = ?", [fila.id % 50, fila.id]);
+    await q("UPDATE appointments SET appointmentDate = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 4 HOUR) - INTERVAL ? SECOND WHERE id = ?", [(fila.id % 50) * 20, fila.id]);
     return (await q("SELECT * FROM appointments WHERE id = ?", [fila.id]))[0];
   };
   const noraFalta = await citaCon(ana, noraId, 10, 0);

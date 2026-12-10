@@ -1,270 +1,216 @@
+import { useState } from "react";
+import { Link } from "wouter";
+import { differenceInCalendarDays, format } from "date-fns";
+import { es } from "date-fns/locale";
+import { ArrowRight, CalendarClock, Check, Loader2, ShieldCheck, Sparkles } from "lucide-react";
+import DashboardLayout from "../components/DashboardLayout";
 import { trpc } from "@/lib/trpc";
 import { useAuth } from "@/_core/hooks/useAuth";
-import { getLoginUrl } from "@/const";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Link } from "wouter";
-import {
-  ArrowLeft, Star, CheckCircle2, Calendar, Wallet, AlertCircle,
-  Clock, Zap,
-} from "lucide-react";
-import { format } from "date-fns";
-import { toast } from "sonner";
-import { es } from "date-fns/locale";
+import { PRICING, PRICING_DISPLAY } from "@/lib/pricing";
+import { startCheckout, type ProductType } from "@/lib/checkout";
 
-export default function Subscription() {
-  const { isAuthenticated, loading } = useAuth();
+const PLANES: {
+  id: Extract<ProductType, "plan_basic" | "plan_pro">;
+  nombre: string;
+  precio: string;
+  creditos: number;
+  resumen: string;
+  beneficios: string[];
+}[] = [
+  {
+    id: "plan_basic",
+    nombre: "Plan Básico",
+    precio: PRICING_DISPLAY.PLAN_BASIC,
+    creditos: PRICING.PLAN_BASIC_MXN,
+    resumen: "Para empezar con sesiones básicas a precio de miembro.",
+    beneficios: [
+      `${PRICING.PLAN_BASIC_MXN.toLocaleString("es-MX")} créditos, vigentes 60 días`,
+      `Sesión básica a ${PRICING_DISPLAY.SESSION_BASIC_MEMBER} en lugar de ${PRICING_DISPLAY.SESSION_BASIC}`,
+      "Alcanza para 4 sesiones básicas",
+    ],
+  },
+  {
+    id: "plan_pro",
+    nombre: "Plan Pro",
+    precio: PRICING_DISPLAY.PLAN_PRO,
+    creditos: PRICING.PLAN_PRO_MXN,
+    resumen: "Acceso a especialistas Pro y a todo lo del Plan Básico.",
+    beneficios: [
+      `${PRICING.PLAN_PRO_MXN.toLocaleString("es-MX")} créditos, vigentes 60 días`,
+      `Sesión premium a ${PRICING_DISPLAY.SESSION_PREMIUM_MEMBER} en lugar de ${PRICING_DISPLAY.SESSION_PREMIUM}`,
+      `Sesión básica a ${PRICING_DISPLAY.SESSION_BASIC_MEMBER}`,
+      "Acceso a especialistas Pro",
+    ],
+  },
+];
 
-  const { data: subscription, isLoading: loadingSubscription } = trpc.user.getSubscription.useQuery(
-    undefined,
-    { enabled: isAuthenticated }
-  );
-  const { data: plans, isLoading: loadingPlans } = trpc.subscriptionPlan.getAll.useQuery();
-  const { data: wallet } = trpc.user.getWallet.useQuery(undefined, { enabled: isAuthenticated });
+/**
+ * Mi membresía: qué plan tiene la persona, cuánto le queda y hasta cuándo, y
+ * cómo adquirir uno. Una membresía es una compra única: no se renueva sola,
+ * así que aquí no hay nada que "cancelar"; termina en la fecha indicada.
+ */
+export default function SubscriptionPage() {
+  const { isAuthenticated } = useAuth();
+  const { data: membresia, isLoading } = trpc.user.getSubscription.useQuery(undefined, {
+    enabled: isAuthenticated,
+  });
+  const [comprando, setComprando] = useState<string | null>(null);
 
-  if (loading || loadingSubscription) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="animate-spin w-8 h-8 border-4 border-primary border-t-transparent rounded-full" />
-      </div>
-    );
-  }
+  const comprar = async (id: ProductType) => {
+    setComprando(id);
+    const abierto = await startCheckout(id);
+    if (!abierto) setComprando(null);
+  };
 
-  if (!isAuthenticated) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Card className="max-w-sm w-full mx-4">
-          <CardContent className="p-8 text-center space-y-4">
-            <Star className="w-12 h-12 text-primary mx-auto" />
-            <h2 className="text-xl font-bold">Inicia sesión para gestionar tu suscripción</h2>
-            <a href={getLoginUrl()}>
-              <Button className="w-full gradient-brand text-white border-0">Iniciar sesión</Button>
-            </a>
-          </CardContent>
-        </Card>
-      </div>
-    );
-  }
-
-  const sub = subscription as any;
-  const activePlan = plans?.find((p) => p.id === sub?.planId);
+  const fin = membresia ? new Date(membresia.endDate as any) : null;
+  const diasRestantes = fin ? Math.max(0, differenceInCalendarDays(fin, new Date())) : 0;
+  const usados = membresia ? membresia.creditsTotal - membresia.creditsRemaining : 0;
+  const avance = membresia && membresia.creditsTotal > 0
+    ? Math.min(100, Math.round((usados / membresia.creditsTotal) * 100))
+    : 0;
 
   return (
-    <div className="min-h-screen bg-background">
-      {/* Header */}
-      <div className="gradient-hero text-white py-10">
-        <div className="container">
-          <Link href="/dashboard">
-            <Button variant="ghost" className="text-white/80 hover:text-white hover:bg-white/10 mb-4 -ml-2">
-              <ArrowLeft className="w-4 h-4 mr-2" />
-              Dashboard
-            </Button>
-          </Link>
-          <h1 className="text-3xl font-bold" style={{ fontFamily: "Poppins, sans-serif" }}>
-            Mi suscripción
-          </h1>
-          <p className="text-white/70 mt-1">Gestiona tu plan y créditos</p>
-        </div>
-      </div>
+    <DashboardLayout>
+      <div className="bg-white min-h-full">
+        <div className="max-w-3xl mx-auto w-full px-4 py-6 space-y-6">
+          <header>
+            <h1 className="text-2xl font-bold text-gray-900" style={{ fontFamily: "Poppins, sans-serif" }}>
+              Mi membresía
+            </h1>
+            <p className="text-sm text-gray-500 mt-1">
+              Créditos a precio de miembro, sin renovación automática.
+            </p>
+          </header>
 
-      <div className="container py-8 max-w-4xl">
-        {/* Current subscription status */}
-        {sub ? (
-          <Card className="border-border mb-8">
-            <CardHeader>
-              <div className="flex items-center justify-between">
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <Star className="w-5 h-5 text-accent" />
-                  Plan activo
-                </CardTitle>
-                <Badge className={`border-0 ${sub.status === "active" ? "bg-emerald-100 text-emerald-700" : "bg-gray-100 text-gray-600"}`}>
-                  {sub.status === "active" ? "Activo" : sub.status}
-                </Badge>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="flex items-center gap-4">
-                <div className="w-14 h-14 rounded-2xl gradient-brand flex items-center justify-center">
-                  <Zap className="w-7 h-7 text-white" />
-                </div>
-                <div>
-                  <h2 className="text-xl font-bold">{sub.planName ?? activePlan?.name ?? `Plan #${sub.planId}`}</h2>
-                  <p className="text-muted-foreground text-sm">
-                    ${Number(activePlan?.price ?? 0).toLocaleString("es-MX")} MXN / mes
-                  </p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-                <div className="bg-muted/40 rounded-xl p-3">
-                  <div className="flex items-center gap-2 mb-1">
-                    <Wallet className="w-4 h-4 text-primary" />
-                    <span className="text-xs text-muted-foreground">Saldo disponible</span>
-                  </div>
-                  <p className="text-lg font-bold text-primary">
-                    {(wallet?.balance ?? 0).toLocaleString("es-MX")} cr.
-                  </p>
-                </div>
-
-                <div className="bg-muted/40 rounded-xl p-3">
-                  <div className="flex items-center gap-2 mb-1">
-                    <Calendar className="w-4 h-4 text-primary" />
-                    <span className="text-xs text-muted-foreground">Inicio</span>
-                  </div>
-                  <p className="text-sm font-semibold">
-                    {sub.startDate
-                      ? format(new Date(sub.startDate), "d MMM yyyy", { locale: es })
-                      : "—"}
-                  </p>
-                </div>
-
-                <div className="bg-muted/40 rounded-xl p-3">
-                  <div className="flex items-center gap-2 mb-1">
-                    <Clock className="w-4 h-4 text-primary" />
-                    <span className="text-xs text-muted-foreground">Próx. renovación</span>
-                  </div>
-                  <p className="text-sm font-semibold">
-                    {sub.endDate
-                      ? format(new Date(sub.endDate), "d MMM yyyy", { locale: es })
-                      : "—"}
-                  </p>
-                </div>
-              </div>
-
-              {/* Credit expiry warning */}
-              {wallet?.nextExpiry && (
-                (() => {
-                  const daysLeft = Math.ceil(
-                    (new Date(wallet.nextExpiry!).getTime() - Date.now()) / (1000 * 60 * 60 * 24)
-                  );
-                  if (daysLeft > 15) return null;
-                  return (
-                    <div className="flex items-start gap-3 bg-amber-50 border border-amber-200 rounded-xl p-3">
-                      <AlertCircle className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
-                      <div>
-                        <p className="text-sm font-semibold text-amber-700">Créditos por vencer</p>
-                        <p className="text-xs text-amber-600">
-                          Tienes créditos que vencen en {daysLeft} día{daysLeft !== 1 ? "s" : ""}.
-                          Úsalos antes del {format(new Date(wallet.nextExpiry!), "d 'de' MMMM", { locale: es })}.
-                        </p>
-                      </div>
-                    </div>
-                  );
-                })()
-              )}
-
-              <div className="pt-2 flex gap-3">
-                <Link href="/wallet">
-                  <Button variant="outline" className="border-primary/30 text-primary gap-2">
-                    <Wallet className="w-4 h-4" />
-                    Ver wallet
-                  </Button>
-                </Link>
-                <Button
-                  variant="outline"
-                  className="border-red-200 text-red-500 hover:bg-red-50"
-                  onClick={() => {
-                    // Placeholder — se activará con Stripe
-                    toast.info("La cancelación estará disponible cuando se active Stripe.");
-                  }}
-                >
-                  Cancelar suscripción
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        ) : (
-          <Card className="border-border mb-8">
-            <CardContent className="p-8 text-center space-y-4">
-              <div className="w-16 h-16 rounded-full bg-muted flex items-center justify-center mx-auto">
-                <Star className="w-8 h-8 text-muted-foreground" />
-              </div>
-              <h3 className="text-lg font-bold">No tienes un plan activo</h3>
-              <p className="text-muted-foreground text-sm">
-                Elige un plan para acceder a consultas con especialistas y acumular créditos.
-              </p>
-              <Link href="/planes">
-                <Button className="gradient-brand text-white border-0">Ver planes disponibles</Button>
-              </Link>
-            </CardContent>
-          </Card>
-        )}
-
-        {/* Available plans */}
-        <div>
-          <h2 className="text-lg font-bold mb-4" style={{ fontFamily: "Poppins, sans-serif" }}>
-            {sub ? "Cambiar de plan" : "Planes disponibles"}
-          </h2>
-          {loadingPlans ? (
-            <div className="grid md:grid-cols-2 gap-4">
-              {[1, 2].map((i) => (
-                <Card key={i} className="animate-pulse border-border h-40" />
-              ))}
+          {isLoading ? (
+            <div className="rounded-2xl border border-gray-100 p-10 flex justify-center" aria-busy="true">
+              <Loader2 className="w-5 h-5 animate-spin text-[#5B6A57]" aria-label="Cargando" />
             </div>
+          ) : membresia && fin ? (
+            <section className="rounded-2xl bg-[#5B6A57] text-white p-6 space-y-5" aria-label="Membresía activa">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-[11px] uppercase tracking-widest text-[#c5d0c2]">Membresía activa</p>
+                  <p className="text-2xl font-bold mt-1" style={{ fontFamily: "Poppins, sans-serif" }}>
+                    {membresia.planName}
+                  </p>
+                </div>
+                <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-1 text-xs font-medium">
+                  <ShieldCheck className="w-3.5 h-3.5" /> Activa
+                </span>
+              </div>
+
+              <div>
+                <div className="flex items-baseline justify-between text-sm">
+                  <span>
+                    <strong className="text-lg">{membresia.creditsRemaining.toLocaleString("es-MX")}</strong>{" "}
+                    <span className="text-[#c5d0c2]">de {membresia.creditsTotal.toLocaleString("es-MX")} créditos disponibles</span>
+                  </span>
+                </div>
+                <div
+                  className="mt-2 h-2 rounded-full bg-white/20 overflow-hidden"
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={avance}
+                  aria-label="Créditos usados de tu membresía"
+                >
+                  <div className="h-full rounded-full bg-white" style={{ width: `${avance}%` }} />
+                </div>
+              </div>
+
+              <div className="flex items-start gap-2.5 rounded-xl bg-white/10 p-3 text-sm">
+                <CalendarClock className="w-4 h-4 mt-0.5 flex-shrink-0" />
+                <p className="leading-snug">
+                  Vigente hasta el <strong>{format(fin, "d 'de' MMMM 'de' yyyy", { locale: es })}</strong>
+                  {" · "}
+                  {diasRestantes === 0 ? "termina hoy" : diasRestantes === 1 ? "queda 1 día" : `quedan ${diasRestantes} días`}.
+                  <span className="block text-[#dfe6dc] mt-0.5">
+                    No se renueva ni genera cobros automáticos. Te avisaremos 5 días antes de que termine.
+                  </span>
+                </p>
+              </div>
+
+              <Link
+                href="/especialidades"
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-white text-[#3f4b3c] font-semibold text-sm h-11 px-5 hover:bg-[#f3f6f2] transition-colors"
+              >
+                Agendar una sesión <ArrowRight className="w-4 h-4" />
+              </Link>
+            </section>
           ) : (
-            <div className="grid md:grid-cols-2 gap-4">
-              {(plans ?? []).map((plan) => {
-                const isActive = sub?.planId === plan.id;
+            <section className="rounded-2xl border border-dashed border-gray-200 p-6 text-center space-y-2">
+              <div className="w-11 h-11 rounded-xl bg-[#eef2ec] mx-auto flex items-center justify-center">
+                <Sparkles className="w-5 h-5 text-[#5B6A57]" />
+              </div>
+              <p className="font-semibold text-gray-900">Aún no tienes una membresía</p>
+              <p className="text-sm text-gray-500 max-w-sm mx-auto">
+                Con una membresía cada sesión te cuesta menos. También puedes comprar sesiones sueltas desde tu{" "}
+                <Link href="/wallet" className="text-[#5B6A57] font-medium underline underline-offset-2">wallet</Link>.
+              </p>
+            </section>
+          )}
+
+          <section className="space-y-3" aria-label="Planes">
+            <h2 className="text-base font-semibold text-gray-900" style={{ fontFamily: "Poppins, sans-serif" }}>
+              {membresia ? "Agregar más créditos" : "Elige tu membresía"}
+            </h2>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {PLANES.map((plan) => {
+                const esActual = membresia?.plan === plan.id;
                 return (
-                  <Card
+                  <article
                     key={plan.id}
-                    className={`border-2 transition-all ${
-                      isActive ? "border-primary bg-primary/5" : "border-border hover:border-primary/30"
+                    className={`rounded-2xl border p-5 flex flex-col gap-4 ${
+                      plan.id === "plan_pro" ? "border-[#5B6A57]" : "border-gray-200"
                     }`}
                   >
-                    <CardContent className="p-5">
-                      <div className="flex items-start justify-between mb-3">
-                        <div>
-                          <h3 className="font-bold text-base">{plan.name}</h3>
-                          <p className="text-2xl font-bold text-primary mt-1">
-                            ${Number(plan.price).toLocaleString("es-MX")}
-                            <span className="text-sm font-normal text-muted-foreground"> MXN/mes</span>
-                          </p>
-                        </div>
-                        {isActive && (
-                          <Badge className="bg-primary/10 text-primary border-0">Plan actual</Badge>
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="font-semibold text-gray-900">{plan.nombre}</h3>
+                        {esActual && (
+                          <span className="text-[11px] font-medium rounded-full bg-[#eef2ec] text-[#3f4b3c] px-2 py-0.5">
+                            Tu plan
+                          </span>
                         )}
                       </div>
-
-                      <p className="text-sm text-muted-foreground mb-3">{plan.description}</p>
-
-                      <div className="space-y-1.5 mb-4">
-                        <div className="flex items-center gap-2 text-sm">
-                          <CheckCircle2 className="w-4 h-4 text-primary flex-shrink-0" />
-                          <span>{Number(plan.price).toLocaleString("es-MX")} créditos / mes</span>
-                        </div>
-                        <div className="flex items-center gap-2 text-sm">
-                          <CheckCircle2 className="w-4 h-4 text-primary flex-shrink-0" />
-                          <span>Créditos válidos 60 días</span>
-                        </div>
-                        {plan.maxAppointmentsPerMonth && (
-                          <div className="flex items-center gap-2 text-sm">
-                            <CheckCircle2 className="w-4 h-4 text-primary flex-shrink-0" />
-                            <span>Hasta {plan.maxAppointmentsPerMonth} citas/mes</span>
-                          </div>
-                        )}
-                      </div>
-
-                      <Button
-                        className={`w-full ${isActive ? "bg-muted text-muted-foreground cursor-default" : "gradient-brand text-white border-0"}`}
-                        disabled={isActive}
-                        onClick={() => {
-                          if (!isActive) {
-                            toast.info("Los pagos estarán disponibles cuando se active Stripe.");
-                          }
-                        }}
-                      >
-                        {isActive ? "Plan actual" : "Seleccionar plan"}
-                      </Button>
-                    </CardContent>
-                  </Card>
+                      <p className="mt-1">
+                        <span className="text-2xl font-bold text-gray-900">{plan.precio}</span>{" "}
+                        <span className="text-sm text-gray-500">MXN · pago único</span>
+                      </p>
+                      <p className="text-sm text-gray-500 mt-1">{plan.resumen}</p>
+                    </div>
+                    <ul className="space-y-1.5 text-sm text-gray-700 flex-1">
+                      {plan.beneficios.map((b) => (
+                        <li key={b} className="flex items-start gap-2">
+                          <Check className="w-4 h-4 mt-0.5 text-[#5B6A57] flex-shrink-0" />
+                          <span>{b}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    <button
+                      onClick={() => comprar(plan.id)}
+                      disabled={comprando !== null}
+                      className={`h-11 rounded-xl text-sm font-semibold transition-colors disabled:opacity-60 ${
+                        plan.id === "plan_pro"
+                          ? "bg-[#5B6A57] text-white hover:bg-[#4d5b4a]"
+                          : "border border-[#5B6A57] text-[#3f4b3c] hover:bg-[#f3f6f2]"
+                      }`}
+                    >
+                      {comprando === plan.id ? "Abriendo pago seguro…" : `Adquirir ${plan.nombre}`}
+                    </button>
+                  </article>
                 );
               })}
             </div>
-          )}
+            <p className="text-xs text-gray-500 leading-relaxed">
+              Pago seguro con Stripe en pesos mexicanos. Los créditos vencen a los 60 días naturales de la
+              compra, son personales y no canjeables por dinero. Si compras de nuevo antes de que termine tu
+              membresía, los créditos nuevos se suman a los que ya tienes.
+            </p>
+          </section>
         </div>
       </div>
-    </div>
+    </DashboardLayout>
   );
 }

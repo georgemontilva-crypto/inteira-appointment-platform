@@ -52,7 +52,7 @@ export function SlotList({
                     <span className="block text-[11px] text-muted-foreground">{slot.durationMinutes} min</span>
                   </>
                 ) : (
-                  <span className="block text-[11px] text-muted-foreground/60">—</span>
+                  <span className="sr-only">Mismo horario</span>
                 )}
               </div>
 

@@ -1154,7 +1154,12 @@ export async function getUserAppointments(userId: number) {
       `SELECT
          a.id, a.userId, a.professionalId, a.specialtyId,
          a.appointmentDate, a.durationMinutes, a.status,
-         a.videoCallType, a.videoCallLink, a.notes, a.cancellationReason, a.createdAt,
+         a.videoCallType,
+         -- Siempre el enlace con la identidad del cliente. Con el enlace crudo
+         -- de la sala Daily no sabe quién entró y la asistencia no se puede
+         -- comprobar: la cita terminaba en revisión manual.
+         COALESCE(a.videoCallUrlUser, a.videoCallLink) AS videoCallLink,
+         a.notes, a.cancellationReason, a.createdAt,
          a.modality, a.checkinCode, a.checkedInAt, a.clinicAddress, a.clinicMapsUrl,
          pu.name  AS professionalName,
          p.specialtyId AS professionalSpecialty,
@@ -1207,8 +1212,12 @@ export async function getProfessionalAppointments(professionalId: number) {
         else resolve(
           // El código de llegada nunca sale hacia el asesor: si lo viera,
           // podría registrar una llegada que no ocurrió.
-          (Array.isArray(results) ? results : []).map(({ checkinCode, ...row }: any) => ({
+          // Tampoco el enlace de la sala con la identidad del cliente; el
+          // asesor recibe siempre el suyo, también en videoCallLink, para que
+          // ninguna pantalla lo meta a la sala sin identificar.
+          (Array.isArray(results) ? results : []).map(({ checkinCode, videoCallUrlUser, ...row }: any) => ({
             ...row,
+            videoCallLink: row.videoCallUrlProfessional ?? row.videoCallLink ?? null,
             hasCheckinCode: Boolean(checkinCode),
           }))
         );

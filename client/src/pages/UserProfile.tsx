@@ -297,8 +297,8 @@ export default function UserProfile() {
                 </div>
                 <div className="flex items-center justify-between py-2.5 border-b border-gray-50">
                   <span className="text-xs text-gray-500">Rol</span>
-                  <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-[#5B6A57]/10 text-[#3d4e3f] capitalize">
-                    {profile?.role ?? "usuario"}
+                  <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-[#5B6A57]/10 text-[#3d4e3f]">
+                    {profile?.role === "admin" ? "Administrador" : profile?.role === "professional" ? "Especialista" : "Cliente"}
                   </span>
                 </div>
                 <div className="flex items-center justify-between py-2.5">
@@ -335,11 +335,9 @@ export default function UserProfile() {
               <p className="text-xs text-gray-400 mb-3">
                 Equivale a ${(wallet?.balance ?? 0).toLocaleString("es-MX")} MXN
               </p>
-              <Link href="/wallet">
-                <a className="block w-full text-center py-2 rounded-xl border border-[#5B6A57]/20 text-[#5B6A57] text-xs font-medium hover:bg-[#5B6A57]/5 transition-colors">
+              <Link href="/wallet" className="block w-full text-center py-2 rounded-xl border border-[#5B6A57]/20 text-[#5B6A57] text-xs font-medium hover:bg-[#5B6A57]/5 transition-colors">
                   Ver mi wallet
-                </a>
-              </Link>
+                </Link>
             </div>
 
             {/* Subscription */}
@@ -349,17 +347,15 @@ export default function UserProfile() {
                   <Star className="w-4 h-4 text-[#5B6A57]" />
                 </div>
                 <div>
-                  <p className="text-[11px] text-gray-500">Plan activo</p>
+                  <p className="text-[11px] text-gray-500">Membresía</p>
                   <p className="text-sm font-semibold text-gray-900">
-                    {(subscription as any)?.planName ?? "Sin plan"}
+                    {(subscription as any)?.planName ?? "Sin membresía"}
                   </p>
                 </div>
               </div>
-              <Link href="/suscripcion">
-                <a className="block w-full text-center py-2 rounded-xl border border-[#5B6A57]/20 text-[#5B6A57] text-xs font-medium hover:bg-[#5B6A57]/5 transition-colors">
-                  Gestionar suscripción
-                </a>
-              </Link>
+              <Link href="/suscripcion" className="block w-full text-center py-2 rounded-xl border border-[#5B6A57]/20 text-[#5B6A57] text-xs font-medium hover:bg-[#5B6A57]/5 transition-colors">
+                  Ver mi membresía
+                </Link>
             </div>
 
             {/* Activity */}
@@ -395,11 +391,9 @@ export default function UserProfile() {
                 <p className="text-xs text-gray-500">Ofrece consultas y gestiona tus citas desde tu propio panel.</p>
               </div>
             </div>
-            <Link href="/registro-profesional">
-              <a className="px-4 py-2 rounded-xl bg-[#5B6A57] text-white text-sm font-medium hover:bg-[#4a5847] transition-colors whitespace-nowrap">
+            <Link href="/registro-profesional" className="px-4 py-2 rounded-xl bg-[#5B6A57] text-white text-sm font-medium hover:bg-[#4a5847] transition-colors whitespace-nowrap">
                 Registrarme como profesional
-              </a>
-            </Link>
+              </Link>
           </div>
         )}
 

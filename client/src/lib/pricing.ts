@@ -50,3 +50,25 @@ export function sessionCostByDuration(durationMinutes: number | undefined): numb
     ? PRICING.SESSION_PREMIUM_MXN
     : PRICING.SESSION_BASIC_MXN;
 }
+
+/**
+ * Créditos que vencen dentro de `dias` días: solo los de los lotes que de
+ * verdad están por vencer, no el saldo completo.
+ */
+export function creditosPorVencer(
+  batches: Array<{ remaining: number; reservedAmount?: number | null; expiresAt: string | Date; expiredEarly?: boolean | number | null }> | undefined,
+  dias = 10
+): { cantidad: number; fecha: Date | null } {
+  const ahora = Date.now();
+  const limite = ahora + dias * 24 * 60 * 60 * 1000;
+  let cantidad = 0;
+  let fecha: Date | null = null;
+  for (const b of batches ?? []) {
+    const vence = new Date(b.expiresAt).getTime();
+    const disponible = Number(b.remaining) - Number(b.reservedAmount ?? 0);
+    if (b.expiredEarly || disponible <= 0 || vence <= ahora || vence > limite) continue;
+    cantidad += disponible;
+    if (!fecha || vence < fecha.getTime()) fecha = new Date(vence);
+  }
+  return { cantidad, fecha };
+}

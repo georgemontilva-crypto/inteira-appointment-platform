@@ -28,6 +28,16 @@ export const CREDIT_COSTS = {
 
 export type CreditSource = keyof typeof CREDIT_COSTS;
 
+/** Nombre que ve la persona en su historial, en vez del identificador interno. */
+const SOURCE_NAMES: Record<string, string> = {
+  individual_basic: "Sesión Básica",
+  individual_premium: "Sesión Premium",
+  plan_basic: "Plan Básico",
+  plan_pro: "Plan Pro",
+  member_basic: "Sesión Básica",
+  member_premium: "Sesión Premium",
+};
+
 const SIXTY_DAYS_MS = 60 * 24 * 60 * 60 * 1000;
 
 function expiresAt60(): Date {
@@ -173,7 +183,7 @@ export async function addCreditBatch(
     client.execute(
       `INSERT INTO creditTransactions (userId, batchId, delta, reason, description)
        VALUES (?, ?, ?, 'purchase', ?)`,
-      [userId, batchId, amount, `Compra: ${source} (${amount} créditos, vence ${expires.toLocaleDateString("es-MX")})`],
+      [userId, batchId, amount, `Compra: ${SOURCE_NAMES[source] ?? "créditos"} (${amount} créditos, vigentes hasta el ${expires.toLocaleDateString("es-MX", { day: "numeric", month: "long", year: "numeric", timeZone: "America/Mexico_City" })})`],
       (err: any) => { if (err) reject(err); else resolve(); }
     );
   });
@@ -499,13 +509,11 @@ export async function refundCreditsWithExpiry(
   const refunded = total - charged;
   const label = opts.note ?? `cita #${appointmentId}`;
 
-  if (charged > 0) {
-    await exec(
-      `INSERT INTO creditTransactions (userId, batchId, delta, reason, appointmentId, description)
-       VALUES (?, NULL, ?, 'consume', ?, ?)`,
-      [userId, -charged, appointmentId, (opts.chargeNote ?? `Cargo de ${charged} (${label})`).slice(0, 255)]
-    );
-  }
+  // El cargo no lleva movimiento propio: los créditos de la cita ya salieron
+  // completos (movimiento original) y lo que vuelve es el reintegro, así que la
+  // diferencia entre ambos ES el cargo. Un tercer movimiento lo contaría doble
+  // en el historial de la wallet. Queda descrito en el reintegro.
+  const chargeLabel = charged > 0 ? `; ${opts.chargeNote ?? `cargo de $${charged}`}` : "";
 
   let expiresAt: Date | null = null;
   if (refunded > 0) {
@@ -520,7 +528,7 @@ export async function refundCreditsWithExpiry(
        VALUES (?, ?, ?, 'refund', ?, ?)`,
       [
         userId, Number(ins?.insertId ?? 0) || null, refunded, appointmentId,
-        `Reintegro de ${refunded} créditos (${label}), vigentes ${opts.days} días`.slice(0, 255),
+        `Reintegro de ${refunded} créditos (${label}${chargeLabel}), vigentes ${opts.days} días`.slice(0, 255),
       ]
     );
   }

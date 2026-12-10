@@ -359,7 +359,7 @@ export default function AppointmentsPage() {
                     ? <Video className="w-3.5 h-3.5" />
                     : <Lock className="w-3.5 h-3.5" />
                   }
-                  {canJoin ? "Unirse a la sesión" : `Disponible en ${countdownStr}`}
+                  {canJoin ? "Unirse a la sesión" : <span className="whitespace-nowrap">Abre en {countdownStr}</span>}
                 </button>
               )}
               <button
@@ -496,7 +496,7 @@ export default function AppointmentsPage() {
               </div>
               <button
                 onClick={() => navigate("/especialidades")}
-                className="flex items-center gap-1.5 text-sm font-semibold text-white bg-[#5B6A57] hover:bg-[#4a5847] rounded-lg h-9 px-4 transition-colors"
+                className="flex items-center gap-1.5 text-sm font-semibold text-white bg-[#5B6A57] hover:bg-[#4a5847] rounded-lg h-9 px-4 transition-colors whitespace-nowrap flex-shrink-0"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Nueva cita

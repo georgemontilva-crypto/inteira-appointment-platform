@@ -1,3 +1,4 @@
+import { getLoginUrl } from "@/const";
 import { useState, useEffect, useRef } from "react";
 import type { ReactElement } from "react";
 import { Link, useLocation } from "wouter";
@@ -265,24 +266,28 @@ export default function DashboardLayout({ children, title, subtitle, headerRight
       <header className="bg-white border-b border-[rgba(96,117,98,0.15)] flex-shrink-0 sticky top-0 z-30">
         {/* MOBILE TOPBAR */}
         <div className="md:hidden flex items-center justify-between px-4 h-14">
-          <button onClick={() => setDrawerOpen(true)} style={{ background: "none", border: "none", cursor: "pointer", padding: 4, color: "#607562", display: "flex" }}>
+          <button onClick={() => setDrawerOpen(true)} aria-label="Abrir menú" style={{ background: "none", border: "none", cursor: "pointer", padding: 4, color: "#607562", display: "flex", visibility: user ? "visible" : "hidden" }}>
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
           </button>
           {/* Center: mode switcher for professional, logo otherwise */}
           {user?.role === "professional" ? (
             <div style={{ display: "flex", background: "#f0f4f0", borderRadius: 20, padding: 2 }}>
               <button
-                onClick={() => { console.log('[Switcher] clicking Cliente, current location:', location); navigate("/dashboard"); console.log('[Switcher] after navigate'); }}
+                onClick={() => navigate("/dashboard")}
                 style={{ padding: "4px 12px", borderRadius: 18, fontSize: 12, fontWeight: 500, background: !isProMode ? "#607562" : "transparent", color: !isProMode ? "#fff" : "#607562", border: "none", cursor: "pointer" }}
               >Cliente</button>
               <button
-                onClick={() => { console.log('[Switcher] clicking Profesional, current location:', location); navigate("/panel-profesional"); console.log('[Switcher] after navigate'); }}
+                onClick={() => navigate("/panel-profesional")}
                 style={{ padding: "4px 12px", borderRadius: 18, fontSize: 12, fontWeight: 500, background: isProMode ? "#607562" : "transparent", color: isProMode ? "#fff" : "#607562", border: "none", cursor: "pointer" }}
               >Profesional</button>
             </div>
           ) : (
             <a href="https://inteira.mx/"><img src={logo} alt="Inteira" style={{ height: "24px", width: "auto", objectFit: "contain" }} /></a>
           )}
+          {/* Visitante sin sesión: en vez de campana y avatar vacíos, el acceso */}
+          {!user ? (
+            <a href={getLoginUrl()} className="inline-flex items-center h-9 px-4 rounded-full bg-[#607562] text-white text-[13px] font-semibold">Entrar</a>
+          ) : (
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             {/* Notification bell + dropdown — mobile */}
             <div className="relative" ref={mobileNotifRef}>
@@ -344,12 +349,19 @@ export default function DashboardLayout({ children, title, subtitle, headerRight
               )}
             </a>
           </div>
+          )}
         </div>
 
         {/* DESKTOP TOPBAR */}
         <div className="hidden md:flex items-center gap-2 px-4 h-[58px]">
           <a href="https://inteira.mx/"><img src={logo} alt="Inteira" style={{ height: "28px", width: "auto", objectFit: "contain" }} /></a>
           <div className="flex-1" />
+          {!user ? (
+            <div className="flex items-center gap-2">
+              <a href={getLoginUrl()} className="inline-flex items-center h-9 px-4 rounded-full text-[#3f4b3c] text-[13px] font-semibold hover:bg-[#f0f4f0] transition-colors">Iniciar sesión</a>
+              <a href="/registro" className="inline-flex items-center h-9 px-4 rounded-full bg-[#607562] text-white text-[13px] font-semibold hover:bg-[#54674f] transition-colors">Crear cuenta</a>
+            </div>
+          ) : (
           <div className="flex items-center gap-2">
             {/* Notification bell + dropdown */}
             <div className="relative" ref={notifRef}>
@@ -412,12 +424,10 @@ export default function DashboardLayout({ children, title, subtitle, headerRight
                     <p className="text-[12px] font-semibold text-[#333] truncate">{user?.name ?? "Usuario"}</p>
                     <p className="text-[10px] text-[#93A295] truncate">{user?.email}</p>
                   </div>
-                  <Link href="/perfil">
-                    <a className="flex items-center gap-2.5 px-4 py-2.5 hover:bg-[#f0f4f0] transition-colors cursor-pointer" onClick={() => setProfileDropOpen(false)}>
+                  <Link href="/perfil" className="flex items-center gap-2.5 px-4 py-2.5 hover:bg-[#f0f4f0] transition-colors cursor-pointer" onClick={() => setProfileDropOpen(false)}>
                       <Icon name="user" className="w-4 h-4 text-[#607562]" />
                       <span className="text-[13px] text-[#333]">Mi perfil</span>
-                    </a>
-                  </Link>
+                    </Link>
                   <button onClick={() => { logout(); setProfileDropOpen(false); }} className="w-full flex items-center gap-2.5 px-4 py-2.5 hover:bg-[#fff5f5] transition-colors text-left border-t border-[rgba(96,117,98,0.08)]">
                     <Icon name="logout" className="w-4 h-4 text-red-500" />
                     <span className="text-[13px] text-red-500">Cerrar sesión</span>
@@ -426,6 +436,7 @@ export default function DashboardLayout({ children, title, subtitle, headerRight
               )}
             </div>
           </div>
+          )}
         </div>
       </header>
 
@@ -506,9 +517,7 @@ export default function DashboardLayout({ children, title, subtitle, headerRight
                     return <a key="inicio" href="https://inteira.mx/" className={rowClass}>{inner}</a>;
                   }
                   return (
-                    <Link key={item.href} href={item.href}>
-                      <a className={rowClass}>{inner}</a>
-                    </Link>
+                    <Link key={item.href} href={item.href} className={rowClass}>{inner}</Link>
                   );
                 })}
               </div>

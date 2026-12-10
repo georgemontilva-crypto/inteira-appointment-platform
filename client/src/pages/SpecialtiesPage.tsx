@@ -401,15 +401,19 @@ export default function SpecialtiesPage() {
           <div className="bg-gray-50 rounded-2xl py-6 px-6 mt-8">
             <div className="grid grid-cols-3 gap-4 max-w-lg">
               <div className="text-center">
-                <p className="text-2xl font-semibold text-[#5B6A57]">50+</p>
+                <p className="text-2xl font-semibold text-[#5B6A57]">
+                  {allSpecialties.reduce((t, s) => t + (s.professionalCount ?? 0), 0)}
+                </p>
                 <p className="text-xs text-gray-500 mt-0.5">Especialistas</p>
               </div>
               <div className="text-center">
-                <p className="text-2xl font-semibold text-[#5B6A57]">8</p>
-                <p className="text-xs text-gray-500 mt-0.5">Áreas de conocimiento</p>
+                <p className="text-2xl font-semibold text-[#5B6A57]">
+                  {allSpecialties.filter((s) => (s.professionalCount ?? 0) > 0).length}
+                </p>
+                <p className="text-xs text-gray-500 mt-0.5">Especialidades</p>
               </div>
               <div className="text-center">
-                <p className="text-2xl font-semibold text-[#5B6A57]">50 min</p>
+                <p className="text-2xl font-semibold text-[#5B6A57]">60 min</p>
                 <p className="text-xs text-gray-500 mt-0.5">Por sesión</p>
               </div>
             </div>

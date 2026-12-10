@@ -138,7 +138,7 @@ export function registerStripeRoutes(app: Express) {
         ],
         mode: "payment",
         success_url: `${baseUrl}/wallet?payment=success&session_id={CHECKOUT_SESSION_ID}`,
-        cancel_url: `${baseUrl}/planes?payment=cancelled`,
+        cancel_url: `${baseUrl}/wallet?payment=cancelled`,
         metadata: {
           userId: String(userId),
           productType,
