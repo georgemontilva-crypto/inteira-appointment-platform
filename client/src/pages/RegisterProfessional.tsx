@@ -1,3 +1,4 @@
+import BrandLoader from "@/components/BrandLoader";
 import { ageFromBirthDate, MIN_AGE_YEARS } from "@shared/policies";
 import { useState, useRef } from "react";
 import { LocationSelect } from "@/components/LocationSelect";
@@ -728,9 +729,7 @@ export default function RegisterProfessional({ embedded = false }: { embedded?: 
       </div>
     );
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="animate-spin w-8 h-8 border-4 border-primary border-t-transparent rounded-full" />
-      </div>
+      <BrandLoader />
     );
   }
 

@@ -266,12 +266,28 @@ export default function DashboardLayout({ children, title, subtitle, headerRight
       ],
     },
   ];
+  // Pestañas inferiores en el teléfono: los cinco destinos que más se usan.
+  const tabItems = isProfessional && isProMode
+    ? [
+        { label: "Resumen",  icon: "grid",     href: "/panel-profesional#resumen" },
+        { label: "Agenda",   icon: "calendar", href: "/panel-profesional#agenda" },
+        { label: "Horarios", icon: "clock",    href: "/panel-profesional#disponibilidad" },
+        { label: "Ganancias", icon: "wallet",  href: "/panel-profesional#ganancias" },
+        { label: "Perfil",   icon: "user",     href: "/panel-profesional#perfil" },
+      ]
+    : [
+        { label: "Inicio",   icon: "home",     href: "/dashboard" },
+        { label: "Explorar", icon: "search",   href: "/especialidades" },
+        { label: "Citas",    icon: "calendar", href: "/citas" },
+        { label: "Wallet",   icon: "wallet",   href: "/wallet" },
+        { label: "Perfil",   icon: "user",     href: "/perfil" },
+      ];
   const drawerSections = isProfessional
     ? (isProMode ? proDrawerSections : clientDrawerSections)
     : userDrawerSections;
 
   return (
-    <div className="flex flex-col min-h-screen bg-[#F7FAFC]">
+    <div className="app-shell flex flex-col overflow-hidden bg-[#F7FAFC]">
       {/* Active session global banner */}
       <ActiveSessionBanner />
       {/* TOP BAR */}
@@ -452,9 +468,11 @@ export default function DashboardLayout({ children, title, subtitle, headerRight
         </div>
       </header>
 
-      <div className="flex overflow-hidden" style={{ height: "calc(100vh - 58px)" }}>
+      {/* El alto lo reparte el contenedor: antes se calculaba con 100vh, que
+          en el iPhone incluye la barra del navegador y cortaba el final. */}
+      <div className="flex overflow-hidden flex-1 min-h-0">
         {/* SIDEBAR */}
-        <aside className="w-[220px] flex-shrink-0 bg-white border-r border-[rgba(96,117,98,0.15)] flex-col hidden md:flex overflow-hidden sticky top-[58px]" style={{ height: "calc(100vh - 58px)" }}>
+        <aside className="w-[220px] flex-shrink-0 bg-white border-r border-[rgba(96,117,98,0.15)] flex-col hidden md:flex overflow-hidden h-full">
           {isProfessional && (
             <div style={{ padding: '12px 16px', borderBottom: '1px solid rgba(96,117,98,0.1)' }}>
               <div style={{ display: 'flex', background: '#eef2ee', borderRadius: 20, padding: 3 }}>
@@ -576,7 +594,7 @@ export default function DashboardLayout({ children, title, subtitle, headerRight
         </aside>
 
         {/* MAIN CONTENT */}
-        <main className="flex-1 overflow-y-auto min-w-0">
+        <main className="flex-1 overflow-y-auto min-w-0 overscroll-contain">
           {(title || headerRight) && (
             <div className="bg-gradient-to-br from-[#3d4e3f] to-[#607562] px-6 py-5 relative overflow-hidden flex-shrink-0">
               <div className="absolute top-0 right-0 w-40 h-40 rounded-full pointer-events-none" style={{ background: "rgba(255,255,255,0.05)", transform: "translate(30%,-30%)" }} />
@@ -593,6 +611,43 @@ export default function DashboardLayout({ children, title, subtitle, headerRight
           <div>{children}</div>
         </main>
       </div>
+
+      {/* BARRA DE PESTAÑAS (móvil): los destinos principales a un toque,
+          por encima de la zona del gesto de inicio del teléfono. */}
+      {user && (
+        <nav
+          aria-label="Navegación principal"
+          className="md:hidden flex-shrink-0 bg-white/95 backdrop-blur border-t border-[rgba(96,117,98,0.15)]"
+          style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
+        >
+          <ul className="flex items-stretch h-[58px]">
+            {tabItems.map((item) => {
+              const hash = item.href.includes("#") ? "#" + item.href.split("#")[1] : "";
+              const ruta = item.href.split("#")[0];
+              const activa = hash
+                ? location.startsWith(ruta) && (currentHash === hash || (!currentHash && hash === "#resumen"))
+                : ruta === "/dashboard"
+                ? location === "/" || location === "/dashboard"
+                : location === ruta || location.startsWith(ruta + "/");
+              return (
+                <li key={item.label} className="flex-1">
+                  <a
+                    href={item.href}
+                    onClick={(e) => { e.preventDefault(); irA(item.href); }}
+                    aria-current={activa ? "page" : undefined}
+                    className={`h-full flex flex-col items-center justify-center gap-1 select-none active:opacity-60 transition-colors ${
+                      activa ? "text-[#3d4e3f]" : "text-[#8a978c]"
+                    }`}
+                  >
+                    <span className="w-[22px] h-[22px] inline-flex" style={{ strokeWidth: activa ? 2.2 : 1.8 }}>{ICONS[item.icon]}</span>
+                    <span className={`text-[10px] leading-none ${activa ? "font-semibold" : "font-medium"}`}>{item.label}</span>
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+      )}
 
       {/* MOBILE DRAWER */}
       {/* El menú entra deslizándose desde la izquierda con el fondo
@@ -768,14 +823,14 @@ export default function DashboardLayout({ children, title, subtitle, headerRight
               <p className="text-sm text-[#666] mt-1">Inteira es para mayores de {MIN_AGE_YEARS} años. Solo te lo pedimos una vez.</p>
             </div>
             <div>
-              <label htmlFor="cr-birth" className="block text-xs text-[#666] mb-1">Fecha de nacimiento</label>
+              <label htmlFor="cr-birth" className="block text-xs text-[#666] mb-1">Fecha de nacimiento <span className="text-[#999]">· toca para elegirla</span></label>
               <input
                 id="cr-birth"
                 type="date"
                 value={birthDate}
                 max={new Date().toISOString().slice(0, 10)}
                 onChange={(e) => setBirthDate(e.target.value)}
-                className="w-full h-11 px-3 rounded-xl border border-[#ddd] text-sm focus:outline-none focus:ring-2 focus:ring-[#607562]/30 focus:border-[#607562]"
+                className="date-field block w-full min-w-0 max-w-full h-11 px-3 rounded-xl border border-[#ddd] bg-white text-base text-[#333] focus:outline-none focus:ring-2 focus:ring-[#607562]/30 focus:border-[#607562]"
               />
             </div>
             <label className="flex items-start gap-2 text-xs text-[#555] leading-relaxed cursor-pointer">

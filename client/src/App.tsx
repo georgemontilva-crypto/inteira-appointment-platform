@@ -1,6 +1,6 @@
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { Spinner } from "@/components/ui/spinner";
+import BrandLoader from "@/components/BrandLoader";
 import { Suspense, lazy, useEffect } from "react";
 import { Redirect, Route, Switch } from "wouter";
 import ErrorBoundary from "./components/ErrorBoundary";
@@ -43,9 +43,7 @@ const ProfessionalsLanding = lazy(() => import("./pages/ProfessionalsLanding"));
 /** Lo que se ve mientras llega el código de la pantalla. */
 function PantallaCargando() {
   return (
-    <div className="min-h-screen flex items-center justify-center">
-      <Spinner />
-    </div>
+    <BrandLoader />
   );
 }
 

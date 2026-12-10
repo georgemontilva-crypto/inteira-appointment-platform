@@ -287,3 +287,28 @@
     background: #607562;
   }
 }
+
+/* ── Marco de la app ─────────────────────────────────────────────────────────
+   Ocupa exactamente la pantalla visible. 100dvh descuenta las barras del
+   navegador del teléfono (100vh no, y por eso el final quedaba cortado). */
+.app-shell {
+  height: 100vh;
+  height: 100dvh;
+}
+
+/* El campo de fecha de iOS trae un ancho mínimo propio y se salía de su
+   contenedor; así respeta el ancho y alinea el texto como los demás campos. */
+input[type="date"].date-field {
+  -webkit-appearance: none;
+  appearance: none;
+  min-width: 0;
+  box-sizing: border-box;
+}
+input[type="date"].date-field::-webkit-date-and-time-value {
+  text-align: left;
+}
+
+html, body {
+  overscroll-behavior-y: none;
+  -webkit-tap-highlight-color: transparent;
+}

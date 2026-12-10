@@ -1,3 +1,4 @@
+import BrandLoader from "@/components/BrandLoader";
 import { useState, useEffect, useRef } from "react";
 import { trpc } from "@/lib/trpc";
 import { useAuth } from "@/_core/hooks/useAuth";
@@ -110,9 +111,7 @@ export default function UserProfile() {
 
   if (loading || loadingProfile) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="animate-spin w-8 h-8 border-4 border-[#5B6A57] border-t-transparent rounded-full" />
-      </div>
+      <BrandLoader />
     );
   }
 

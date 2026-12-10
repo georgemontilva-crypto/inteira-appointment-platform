@@ -1,3 +1,4 @@
+import BrandLoader from "@/components/BrandLoader";
 import LegacyDocCopies from "@/components/admin/LegacyDocCopies";
 import StorageMigration from "@/components/admin/StorageMigration";
 import { PRICING } from "@/lib/pricing";
@@ -780,9 +781,7 @@ export default function AdminDashboard() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="animate-spin w-8 h-8 border-4 border-primary border-t-transparent rounded-full" />
-      </div>
+      <BrandLoader />
     );
   }
 

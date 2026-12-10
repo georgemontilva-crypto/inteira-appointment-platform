@@ -1,3 +1,4 @@
+import BrandLoader from "@/components/BrandLoader";
 import { creditosPorVencer } from "@/lib/pricing";
 import { useState } from "react";
 import { useAuth } from "@/_core/hooks/useAuth";
@@ -232,9 +233,7 @@ export default function UserDashboard() {
   // ── Loading / Auth guards ──────────────────────────────────────────────
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-white">
-        <div className="animate-spin w-8 h-8 border-4 border-[#5B6A57] border-t-transparent rounded-full" />
-      </div>
+      <BrandLoader />
     );
   }
 
@@ -417,8 +416,9 @@ export default function UserDashboard() {
             </div>
           )}
 
-          {/* METRICS ROW */}
-          <div className="grid grid-cols-3 gap-3">
+          {/* METRICS ROW — en el teléfono se omite: repite el saldo de arriba y
+              las citas de abajo, y empuja lo importante fuera de la pantalla. */}
+          <div className="hidden md:grid grid-cols-3 gap-3">
             {[
               {
                 label: "Esta semana",
@@ -578,7 +578,7 @@ export default function UserDashboard() {
 
           {/* CTA */}
           <div
-            className="flex items-center justify-between gap-4 rounded-2xl p-5"
+            className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 rounded-2xl p-5"
             style={{ backgroundColor: "#f5f0eb" }}
           >
             <div>
@@ -589,7 +589,7 @@ export default function UserDashboard() {
             </div>
             <Button
               onClick={() => navigate("/especialidades")}
-              className="text-white flex-shrink-0 border-0 hover:opacity-90"
+              className="text-white flex-shrink-0 border-0 hover:opacity-90 h-11 w-full sm:w-auto"
               style={{ backgroundColor: "#A7774E" }}
             >
               Explorar especialistas

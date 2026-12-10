@@ -65,9 +65,11 @@ async function sendEmail(data: EmailData): Promise<boolean> {
       },
       body: JSON.stringify({
         from: `Inteira <${FROM_EMAIL}>`,
-        to: Array.isArray(data.to)
-          ? data.to
-          : data.to.split(",").map((e) => e.trim()).filter(Boolean),
+        // Una dirección mal escrita en una lista (por ejemplo en ADMIN_EMAIL)
+        // hacía que el proveedor rechazara el correo para todos.
+        to: (Array.isArray(data.to) ? data.to : data.to.split(","))
+          .map((e) => e.trim())
+          .filter((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)),
         subject: data.subject,
         html: data.html,
         ...(data.attachments?.length ? { attachments: data.attachments } : {}),

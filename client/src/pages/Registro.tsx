@@ -1,3 +1,4 @@
+import BrandLoader from "@/components/BrandLoader";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { useEffect, useState } from "react";
 import { ageFromBirthDate, MIN_AGE_YEARS } from "@shared/policies";
@@ -89,9 +90,7 @@ export default function Registro() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="animate-spin w-8 h-8 border-4 border-primary border-t-transparent rounded-full" />
-      </div>
+      <BrandLoader />
     );
   }
 

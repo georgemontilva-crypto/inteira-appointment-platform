@@ -1,3 +1,4 @@
+import BrandLoader from "@/components/BrandLoader";
 import { ClinicPanel } from "@/components/ClinicPanel";
 import { CheckinDialog } from "@/components/CheckinDialog";
 import { useState, useRef, useEffect } from "react";
@@ -437,9 +438,7 @@ export default function ProfessionalDashboard() {
 
   if (loading || loadingProfile) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="animate-spin w-8 h-8 border-4 border-primary border-t-transparent rounded-full" />
-      </div>
+      <BrandLoader />
     );
   }
 
