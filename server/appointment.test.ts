@@ -6,16 +6,32 @@ import {
   calculateEndTime,
 } from "./appointment-utils";
 
+// Un lunes de la semana siguiente a mediodía UTC: las fechas fijas de antes
+// (marzo de 2026) ya pasaron y por eso estas pruebas fallaban. A mediodía UTC
+// el día de la semana es el mismo en cualquier zona de América.
+function proximoLunes(): Date {
+  const d = new Date();
+  d.setUTCHours(12, 0, 0, 0);
+  d.setUTCDate(d.getUTCDate() + 7);
+  while (d.getUTCDay() !== 1) d.setUTCDate(d.getUTCDate() + 1);
+  return d;
+}
+function aLaHoraUTC(base: Date, h: number, m = 0): Date {
+  const d = new Date(base);
+  d.setUTCHours(h, m, 0, 0);
+  return d;
+}
+
 describe("canScheduleAppointment", () => {
-  it("returns false for a time less than 4 hours from now", () => {
-    const twoHoursFromNow = new Date(Date.now() + 2 * 60 * 60 * 1000);
-    expect(canScheduleAppointment(twoHoursFromNow)).toBe(false);
+  // La regla vigente es 10 minutos de anticipación (antes eran 4 horas).
+  it("returns false for a time less than 10 minutes from now", () => {
+    const fiveMinutesFromNow = new Date(Date.now() + 5 * 60 * 1000);
+    expect(canScheduleAppointment(fiveMinutesFromNow)).toBe(false);
   });
 
-  it("returns false for a time exactly 4 hours from now", () => {
-    const exactlyFourHours = new Date(Date.now() + 4 * 60 * 60 * 1000);
-    // Exactly 4 hours should still be false (must be MORE than 4 hours)
-    expect(canScheduleAppointment(exactlyFourHours)).toBe(false);
+  it("returns true for a time more than 10 minutes from now", () => {
+    const twentyMinutes = new Date(Date.now() + 20 * 60 * 1000);
+    expect(canScheduleAppointment(twentyMinutes)).toBe(true);
   });
 
   it("returns true for a time more than 4 hours from now", () => {
@@ -70,8 +86,7 @@ describe("getAvailableSlots", () => {
   });
 
   it("returns slots for a day with availability", () => {
-    // Monday March 9, 2026
-    const monday = new Date("2026-03-09T00:00:00");
+    const monday = proximoLunes();
     const slots = getAvailableSlots(monday, mondaySchedule, 60, []);
     // 09:00-11:00 with 60 min slots = 2 slots: 09:00 and 10:00
     expect(slots.length).toBeGreaterThan(0);
@@ -79,8 +94,8 @@ describe("getAvailableSlots", () => {
   });
 
   it("excludes already booked times", () => {
-    const monday = new Date("2026-03-09T00:00:00");
-    const bookedTime = new Date("2026-03-09T09:00:00");
+    const monday = proximoLunes();
+    const bookedTime = aLaHoraUTC(monday, 9);
     const slots = getAvailableSlots(monday, mondaySchedule, 60, [bookedTime]);
     // 09:00 should be excluded
     const hasNineAM = slots.some((s) => s.startTime === "09:00");
@@ -94,12 +109,12 @@ describe("isTimeWithinAvailability", () => {
   ];
 
   it("returns true for a time within availability", () => {
-    const monday10am = new Date("2026-03-09T10:00:00");
+    const monday10am = aLaHoraUTC(proximoLunes(), 10);
     expect(isTimeWithinAvailability(monday10am, 60, schedule)).toBe(true);
   });
 
   it("returns false for a time outside availability hours", () => {
-    const monday8am = new Date("2026-03-09T08:00:00");
+    const monday8am = aLaHoraUTC(proximoLunes(), 8);
     expect(isTimeWithinAvailability(monday8am, 60, schedule)).toBe(false);
   });
 
@@ -109,7 +124,7 @@ describe("isTimeWithinAvailability", () => {
   });
 
   it("returns false when appointment would exceed end time", () => {
-    const monday1630 = new Date("2026-03-09T16:30:00");
+    const monday1630 = aLaHoraUTC(proximoLunes(), 16, 30);
     // 60 min appointment starting at 16:30 would end at 17:30, exceeding 17:00
     expect(isTimeWithinAvailability(monday1630, 60, schedule)).toBe(false);
   });

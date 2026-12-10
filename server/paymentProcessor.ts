@@ -152,6 +152,8 @@ export async function processPayment(stripeSessionId: string, data?: {
           credits: item.credits,
           priceMXN: CREDIT_COSTS[item.productType as CreditSource] ?? item.credits,
           expiresAt: new Date(Date.now() + 60 * 24 * 60 * 60 * 1000),
+          productType: item.productType,
+          userId: item.userId,
         }).catch(() => {});
       }
     } catch {}

@@ -2,6 +2,7 @@ import { modalidadesEfectivas, etiquetaModalidad } from "./modalidad";
 import { randomBytes } from "crypto";
 import bcrypt from "bcryptjs";
 import { COOKIE_NAME } from "@shared/const";
+import { ageFromBirthDate, MIN_AGE_YEARS } from "@shared/policies";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
 import { publicProcedure, protectedProcedure, router } from "./_core/trpc";
@@ -373,7 +374,9 @@ export const appRouter = router({
       return opts.ctx.user;
     }),
     logout: publicProcedure.mutation(({ ctx }) => {
-      ctx.res.clearCookie(COOKIE_NAME);
+      // Mismas opciones con las que se creó la cookie: así el navegador la
+      // reconoce como la misma y la borra siempre.
+      ctx.res.clearCookie(COOKIE_NAME, { ...getSessionCookieOptions(ctx.req), maxAge: -1 });
       return {
         success: true,
       } as const;
@@ -534,8 +537,10 @@ export const appRouter = router({
         })
       )
       .mutation(async ({ ctx, input }) => {
-        // TODO: En producción esto debe validarse contra Stripe antes de acreditar
-        if (process.env.NODE_ENV === "production") {
+        // Atajo de desarrollo: regala créditos sin pasar por Stripe. Solo se
+        // permite cuando el entorno es explícitamente de desarrollo o pruebas;
+        // si NODE_ENV falta o está mal escrito, queda cerrado.
+        if (process.env.NODE_ENV !== "development" && process.env.NODE_ENV !== "test") {
           throw new TRPCError({ code: "BAD_REQUEST", message: "Use Stripe checkout para comprar créditos" });
         }
         const source = input.sessionType as CreditSource;
@@ -554,8 +559,10 @@ export const appRouter = router({
         })
       )
       .mutation(async ({ ctx, input }) => {
-        // TODO: En producción esto debe validarse contra Stripe antes de acreditar
-        if (process.env.NODE_ENV === "production") {
+        // Atajo de desarrollo: regala créditos sin pasar por Stripe. Solo se
+        // permite cuando el entorno es explícitamente de desarrollo o pruebas;
+        // si NODE_ENV falta o está mal escrito, queda cerrado.
+        if (process.env.NODE_ENV !== "development" && process.env.NODE_ENV !== "test") {
           throw new TRPCError({ code: "BAD_REQUEST", message: "Use Stripe checkout para comprar créditos" });
         }
         const source = input.planType as CreditSource;
@@ -751,10 +758,15 @@ export const appRouter = router({
         if (dbInst2) {
           // Guardar siempre el nombre que el profesional ingresó en el formulario
           if (input.fullName?.trim()) {
-            const safeName = input.fullName.trim().replace(/'/g, "''");
-            await dbInst2.execute(
-              `UPDATE \`users\` SET \`name\` = '${safeName}' WHERE \`id\` = ${Number(ctx.user.id)}`
-            );
+            // Con parámetros: el nombre lo escribe la persona y no debe poder
+            // alterar la consulta.
+            await new Promise<void>((resolve, reject) => {
+              (dbInst2 as any).$client.execute(
+                "UPDATE `users` SET `name` = ? WHERE `id` = ?",
+                [input.fullName!.trim(), Number(ctx.user.id)],
+                (err: any) => (err ? reject(err) : resolve())
+              );
+            });
           }
         }
 
@@ -797,10 +809,19 @@ export const appRouter = router({
         email: z.string().email(),
         fullName: z.string().min(1).max(100),
         password: z.string().min(8).optional(),
+        /** Fecha de nacimiento AAAA-MM-DD: una cuenta nueva exige mayoría de edad. */
+        birthDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Indica tu fecha de nacimiento"),
       }))
       .mutation(async ({ input }) => {
         validarConsultorioDeRegistro(input);
         const email = input.email.toLowerCase().trim();
+        const edad = ageFromBirthDate(input.birthDate);
+        if (edad === null || edad > 120) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "La fecha de nacimiento no es válida." });
+        }
+        if (edad < MIN_AGE_YEARS) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: `Debes tener al menos ${MIN_AGE_YEARS} años para crear una cuenta.` });
+        }
 
         // Reject if user already exists — they should log in instead
         const existing = await db.getUserByEmail(email);
@@ -818,17 +839,17 @@ export const appRouter = router({
 
         const openId = `email:${email}`;
         const hashedPassword = input.password ? await bcrypt.hash(input.password, 10) : null;
-        const safeName = input.fullName.trim().replace(/'/g, "''");
-        const safeEmail = email.replace(/'/g, "''");
-        const safeOpenId = openId.replace(/'/g, "''");
         const now = new Date().toISOString().slice(0, 19).replace("T", " ");
-        const safePassword = hashedPassword ? `'${hashedPassword.replace(/'/g, "''")}'` : "NULL";
 
+        // Consulta con parámetros. Antes el nombre se pegaba dentro del SQL
+        // "escapando" solo las comillas: con una barra invertida se podía
+        // cerrar la cadena y escribir el resto del INSERT (por ejemplo, darse
+        // el rol de admin) desde un formulario público.
         const newUser = await new Promise<{ id: number }>((resolve, reject) => {
           rawClient.execute(
-            `INSERT INTO \`users\` (\`openId\`, \`email\`, \`name\`, \`password\`, \`role\`, \`loginMethod\`, \`createdAt\`, \`updatedAt\`)
-             VALUES ('${safeOpenId}', '${safeEmail}', '${safeName}', ${safePassword}, 'user', 'email', '${now}', '${now}')`,
-            [],
+            `INSERT INTO \`users\` (\`openId\`, \`email\`, \`name\`, \`password\`, \`role\`, \`loginMethod\`, \`birthDate\`, \`acceptedTermsAt\`, \`createdAt\`, \`updatedAt\`)
+             VALUES (?, ?, ?, ?, 'user', 'email', ?, ?, ?, ?)`,
+            [openId, email, input.fullName.trim(), hashedPassword, input.birthDate, input.acceptedTerms ? now : null, now, now],
             (err: any, result: any) => {
               if (err) return reject(err);
               resolve({ id: result.insertId });
@@ -1365,13 +1386,34 @@ export const appRouter = router({
       const professional = await db.getProfessionalByUserId(ctx.user.id);
       if (!professional) throw new TRPCError({ code: "NOT_FOUND", message: "Professional profile not found" });
 
-      const { getProfessionalWallet, getProfessionalEarningsHistory, getProfessionalWithdrawals } = await import("./professionalWallet");
-      const [wallet, earnings, withdrawals] = await Promise.all([
+      const {
+        getProfessionalWallet, getProfessionalEarningsHistory, getProfessionalWithdrawals,
+        getProfessionalPenalties, getPendingPenaltyTotal, PLATFORM_COMMISSION_RATE,
+      } = await import("./professionalWallet");
+      const { MIN_WITHDRAWAL_MXN, isWithdrawalDay } = await import("@shared/policies");
+      const [wallet, earnings, withdrawals, penalties, pendingCharges] = await Promise.all([
         getProfessionalWallet(professional.id),
         getProfessionalEarningsHistory(professional.id),
         getProfessionalWithdrawals(professional.id),
+        getProfessionalPenalties(professional.id),
+        getPendingPenaltyTotal(professional.id),
       ]);
-      return { wallet, earnings, withdrawals };
+      return {
+        wallet,
+        earnings,
+        withdrawals,
+        /** Cargos por no presentarse o cancelar tarde, con lo cobrado y lo pendiente. */
+        penalties,
+        /** Total de cargos aún no cobrados; se descuenta de las próximas ganancias. */
+        pendingCharges,
+        policy: {
+          commissionRate: PLATFORM_COMMISSION_RATE,
+          professionalRate: 1 - PLATFORM_COMMISSION_RATE,
+          minWithdrawal: MIN_WITHDRAWAL_MXN,
+          /** El cobro solo se puede solicitar los lunes (hora del centro de México). */
+          isWithdrawalDay: isWithdrawalDay(),
+        },
+      };
     }),
 
     getEarningsHistory: protectedProcedure.query(async ({ ctx }) => {
@@ -1402,8 +1444,12 @@ export const appRouter = router({
         const wallet = await getProfessionalWallet(professional.id);
         const balance = parseFloat(wallet?.balance ?? "0");
 
-        if (input.amount < 1000) {
-          throw new TRPCError({ code: "BAD_REQUEST", message: "El retiro mínimo es de $1,000 MXN" });
+        const { MIN_WITHDRAWAL_MXN, isWithdrawalDay } = await import("@shared/policies");
+        if (!isWithdrawalDay()) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "El cobro se solicita los lunes. Vuelve el próximo lunes para pedirlo." });
+        }
+        if (input.amount < MIN_WITHDRAWAL_MXN) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: `El cobro mínimo es de $${MIN_WITHDRAWAL_MXN} MXN` });
         }
         if (input.amount > balance) {
           throw new TRPCError({ code: "BAD_REQUEST", message: `Saldo insuficiente. Disponible: $${balance.toFixed(2)} MXN` });
@@ -1774,6 +1820,111 @@ export const appRouter = router({
         }).catch(() => {});
         return { success: true };
       }),
+    /**
+     * Citas online cuya asistencia no se pudo decidir sola (Daily no
+     * respondió, alguien pulsó Entrar sin quedar registrado, coincidieron muy
+     * poco…). No mueven dinero hasta que una persona del equipo las resuelve.
+     * Incluye lo que se sabe: conexiones en la sala y clics en la app.
+     */
+    listAttendanceReviews: protectedProcedure.query(async ({ ctx }) => {
+      requireAdmin(ctx);
+      const dbInstance = await db.getDb();
+      if (!dbInstance) return [];
+      const client = (dbInstance as any).$client;
+      const q = (sql: string, params: any[] = []) =>
+        new Promise<any[]>((resolve) => {
+          client.execute(sql, params, (err: any, r: any) => {
+            if (err) { console.error("[admin] listAttendanceReviews:", err?.message); resolve([]); }
+            else resolve(Array.isArray(r) ? r : []);
+          });
+        });
+      const citas = await q(
+        `SELECT a.id, a.appointmentDate, a.durationMinutes, a.timezoneOffset, a.attendanceNote, a.attendanceDecidedAt,
+                a.userJoinedAt, a.professionalJoinedAt,
+                u.name AS userName, u.email AS userEmail,
+                pu.name AS professionalName, pu.email AS professionalEmail
+           FROM appointments a
+           JOIN users u ON u.id = a.userId
+           JOIN professionals p ON p.id = a.professionalId
+           JOIN users pu ON pu.id = p.userId
+          WHERE a.modality = 'online' AND a.status = 'pending_review' AND a.attendanceOutcome = 'needs_review'
+          ORDER BY a.appointmentDate ASC
+          LIMIT 200`
+      );
+      if (citas.length === 0) return [];
+      const presencia = await q(
+        `SELECT appointmentId, role, joinedAt, leftAt, source FROM callPresence
+          WHERE appointmentId IN (${citas.map(() => "?").join(",")}) ORDER BY joinedAt ASC`,
+        citas.map((c) => c.id)
+      );
+      return citas.map((c) => ({
+        ...c,
+        presence: presencia.filter((p) => Number(p.appointmentId) === Number(c.id)),
+      }));
+    }),
+
+    /**
+     * Resolver una cita online en revisión. Aplica exactamente la misma regla
+     * que habría aplicado el sistema:
+     *  · held                → realizada: se cobra y se paga 70/30
+     *  · professional_absent → reintegro al cliente + cargo de $100 al asesor
+     *  · user_absent         → no-show del cliente: se paga 70/30
+     *  · both_absent         → ambos penalizados; todo a favor de Inteira
+     *  · refund              → falla de la plataforma: reembolso, sin cargos
+     */
+    resolveAttendanceReview: protectedProcedure
+      .input(z.object({
+        appointmentId: z.number(),
+        decision: z.enum(["held", "professional_absent", "user_absent", "both_absent", "refund"]),
+        note: z.string().max(200).optional(),
+      }))
+      .mutation(async ({ ctx, input }) => {
+        requireAdmin(ctx);
+        const { loadSettlementRow, resolveReview } = await import("./attendanceSettlement");
+        const row = await loadSettlementRow(input.appointmentId);
+        if (!row) throw new TRPCError({ code: "NOT_FOUND", message: "Cita no encontrada" });
+        if (row.status !== "pending_review" || row.attendanceOutcome !== "needs_review") {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Esta cita no está esperando revisión de asistencia." });
+        }
+        const applied = await resolveReview(row, input.decision, input.note);
+        return { success: true, applied };
+      }),
+
+    /**
+     * Historial completo de una cita: conexiones a la sala, movimientos de
+     * créditos, pago y cargos al asesor, y correos enviados con su estado.
+     */
+    getAppointmentHistory: protectedProcedure
+      .input(z.object({ appointmentId: z.number() }))
+      .query(async ({ ctx, input }) => {
+        requireAdmin(ctx);
+        const dbInstance = await db.getDb();
+        if (!dbInstance) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
+        const client = (dbInstance as any).$client;
+        const q = (sql: string) =>
+          new Promise<any[]>((resolve) => {
+            client.execute(sql, [input.appointmentId], (err: any, r: any) => {
+              if (err) { console.error("[admin] getAppointmentHistory:", err?.message); resolve([]); }
+              else resolve(Array.isArray(r) ? r : []);
+            });
+          });
+        const [cita] = await q(
+          `SELECT id, userId, professionalId, appointmentDate, durationMinutes, status, modality,
+                  attendanceOutcome, attendanceDecidedAt, attendanceNote, userJoinedAt, professionalJoinedAt,
+                  checkedInAt, canceledAt, canceledBy, cancellationReason, penaltyAmount, penaltyType, createdAt, updatedAt
+             FROM appointments WHERE id = ? LIMIT 1`
+        );
+        if (!cita) throw new TRPCError({ code: "NOT_FOUND", message: "Cita no encontrada" });
+        const [presence, credits, earnings, penalties, emails] = await Promise.all([
+          q("SELECT role, joinedAt, leftAt, source FROM callPresence WHERE appointmentId = ? ORDER BY joinedAt ASC"),
+          q("SELECT id, userId, batchId, delta, reason, description, createdAt FROM creditTransactions WHERE appointmentId = ? ORDER BY id ASC"),
+          q("SELECT grossAmount, commissionRate, commissionAmount, netAmount, status, createdAt FROM professionalEarnings WHERE appointmentId = ?"),
+          q("SELECT amount, collectedAmount, penaltyType, reason, status, createdAt FROM professionalPenalties WHERE appointmentId = ? ORDER BY id ASC"),
+          q("SELECT recipientEmail, emailType, subject, status, errorMessage, sentAt, createdAt FROM emailLogs WHERE appointmentId = ? ORDER BY id ASC"),
+        ]);
+        return { appointment: cita, presence, credits, earnings, penalties, emails };
+      }),
+
     getAppointmentsByDay: protectedProcedure
       .input(z.object({ days: z.number().optional().default(30) }))
       .query(async ({ ctx, input }) => {

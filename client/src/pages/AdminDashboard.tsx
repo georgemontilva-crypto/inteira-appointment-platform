@@ -1,4 +1,5 @@
 import { AdminClinics } from "@/components/AdminClinics";
+import { AttendanceReviews } from "@/components/admin/AttendanceReviews";
 import { useState, useEffect, useRef } from "react";
 import { trpc } from "@/lib/trpc";
 import { useAuth } from "@/_core/hooks/useAuth";
@@ -382,6 +383,7 @@ export default function AdminDashboard() {
   const { data: consultoriosPendientes } = trpc.admin.listClinics.useQuery({ status: "pending" }, { enabled: esAdmin });
   const { data: presencialesSinCodigo } = trpc.admin.listInPersonReviews.useQuery(undefined, { enabled: esAdmin });
   const pendientesConsultorio = (consultoriosPendientes?.length ?? 0) + (presencialesSinCodigo?.length ?? 0);
+  const { data: asistenciaPorRevisar } = trpc.admin.listAttendanceReviews.useQuery(undefined, { enabled: esAdmin });
   const [bannerForm, setBannerForm] = useState({ imageUrl: "", title: "", linkUrl: "" });
   const [bannerUploading, setBannerUploading] = useState(false);
   const [rejectReason, setRejectReason] = useState<Record<number, string>>({});
@@ -849,6 +851,11 @@ export default function AdminDashboard() {
                 {tab.key === "profesionales" && (pendingProfessionals?.length ?? 0) > 0 && (
                   <Badge className="bg-yellow-500 text-white border-0 text-[10px] h-4 px-1 ml-0.5">
                     {pendingProfessionals!.length}
+                  </Badge>
+                )}
+                {tab.key === "citas" && (asistenciaPorRevisar?.length ?? 0) > 0 && (
+                  <Badge className="bg-yellow-500 text-white border-0 text-[10px] h-4 px-1 ml-0.5">
+                    {asistenciaPorRevisar!.length}
                   </Badge>
                 )}
                 {tab.key === "consultorios" && pendientesConsultorio > 0 && (
@@ -1991,6 +1998,8 @@ export default function AdminDashboard() {
         {activeTab === "citas" && (
           <div className="space-y-4">
             <h2 className="text-xl font-bold" style={{ fontFamily: "Poppins, sans-serif" }}>Citas</h2>
+
+            <AttendanceReviews />
 
             <AppointmentsByMonth />
 

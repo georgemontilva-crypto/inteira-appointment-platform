@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { trpc } from "@/lib/trpc";
 import { sessionCostByTier } from "@/lib/pricing";
 import { parseLocalDate } from "@/lib/utils";
+import { LATE_CANCEL_HOURS, CLIENT_LATE_CANCEL_FEE_MXN, REFUND_CREDIT_DAYS } from "@shared/policies";
 
 /**
  * Lo que costó la cita en créditos.
@@ -48,6 +49,7 @@ const statusColors: Record<string, { bg: string; text: string; dot: string }> = 
   canceled: { bg: "bg-red-50", text: "text-red-600", dot: "bg-red-400" },
   "no-show": { bg: "bg-gray-100", text: "text-gray-500", dot: "bg-gray-400" },
   pending_review: { bg: "bg-yellow-50", text: "text-yellow-700", dot: "bg-yellow-500" },
+  in_progress: { bg: "bg-emerald-50", text: "text-emerald-700", dot: "bg-emerald-500" },
 };
 const statusLabels: Record<string, string> = {
   scheduled: "Confirmada",
@@ -55,6 +57,7 @@ const statusLabels: Record<string, string> = {
   canceled: "Cancelada",
   "no-show": "No asistió",
   pending_review: "Calificar sesión",
+  in_progress: "En curso",
 };
 
 function getDateLabel(date: Date): string {
@@ -154,8 +157,13 @@ export default function AppointmentsPage() {
   }, [appointments]);
 
   const cancelMutation = trpc.appointment.cancelAppointment.useMutation({
-    onSuccess: () => {
-      toast.success("Cita cancelada", { description: "Tus créditos han sido reembolsados." });
+    onSuccess: (data: any) => {
+      toast.success("Cita cancelada", {
+        description: data?.charged > 0
+          ? `Se descontaron $${data.charged} MXN y reintegramos ${data.refunded} créditos. Puedes usarlos durante ${REFUND_CREDIT_DAYS} días.`
+          : "Tus créditos han sido reembolsados.",
+        duration: 8000,
+      });
       setCancelingId(null);
       utils.user.getAppointments.invalidate();
       utils.user.getWallet.invalidate();
@@ -195,7 +203,10 @@ export default function AppointmentsPage() {
   type Apt = NonNullable<typeof appointments>[number];
 
   const now = new Date();
-  const pendingReviewApt = appointments?.find((a) => a.status === "pending_review") ?? null;
+  // Una cita cuya asistencia está revisando el equipo no se califica todavía.
+  const pendingReviewApt = appointments?.find(
+    (a) => a.status === "pending_review" && (a as any).attendanceOutcome !== "needs_review"
+  ) ?? null;
   const upcomingAppointments: Apt[] = appointments?.filter((a) =>
     a.status === "scheduled" && parseLocalDate(a.appointmentDate) > now
   ) ?? [];
@@ -441,7 +452,9 @@ export default function AppointmentsPage() {
             <div className="flex flex-col items-end gap-1 flex-shrink-0">
               <span className={`flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full ${sc.bg} ${sc.text}`}>
                 <span className={`w-1.5 h-1.5 rounded-full ${sc.dot}`} />
-                {statusLabels[apt.status]}
+                {(apt as any).attendanceOutcome === "needs_review" && apt.status === "pending_review"
+                  ? "En revisión"
+                  : statusLabels[apt.status] ?? apt.status}
               </span>
               <span className="text-[10px] text-gray-400">
                 {costoDeCita(apt)} créditos
@@ -659,7 +672,7 @@ export default function AppointmentsPage() {
                   <div className="bg-[#f5f0eb] rounded-xl p-4">
                     <p className="text-[10px] text-gray-500 uppercase tracking-widest font-semibold mb-2">Consejo</p>
                     <p className="text-xs text-gray-600 leading-relaxed">
-                      Cancela con al menos <strong>4 horas</strong> de anticipación para recibir el reembolso completo de tus créditos.
+                      Cancela con al menos <strong>4 horas</strong> de anticipación para recibir el reembolso completo de tus créditos. Con menos de 4 horas se descuentan ${CLIENT_LATE_CANCEL_FEE_MXN} MXN.
                     </p>
                   </div>
 
@@ -676,8 +689,12 @@ export default function AppointmentsPage() {
           const apt = upcomingAppointments.find((a) => a.id === confirmCancelId);
           if (!apt) return null;
           const hoursUntil = (parseLocalDate(apt.appointmentDate).getTime() - Date.now()) / 3_600_000;
-          const isFree = hoursUntil >= 4;
+          // Sin cargo con 4 h o más de anticipación, o dentro de las 4 h
+          // siguientes a haber agendado.
+          const hoursSinceBooked = (Date.now() - new Date((apt as any).createdAt).getTime()) / 3_600_000;
+          const isFree = hoursUntil >= LATE_CANCEL_HOURS || hoursSinceBooked <= 4;
           const sessionCost = costoDeCita(apt);
+          const reintegro = Math.max(0, sessionCost - CLIENT_LATE_CANCEL_FEE_MXN);
           return (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm px-4">
               <div className="bg-white rounded-2xl border border-gray-100 w-full max-w-sm p-6 space-y-4">
@@ -685,7 +702,7 @@ export default function AppointmentsPage() {
                 <p className="text-sm text-gray-500 leading-relaxed">
                   {isFree
                     ? "Podrás cancelar sin costo. Tus créditos serán devueltos."
-                    : `Perderás los ${sessionCost} créditos de esta sesión. No se realizará ningún cargo adicional a tu tarjeta.`}
+                    : `Por cancelar faltando menos de ${LATE_CANCEL_HOURS} horas se descontarán $${CLIENT_LATE_CANCEL_FEE_MXN} MXN de tu wallet y te reintegraremos ${reintegro} créditos, que podrás usar durante ${REFUND_CREDIT_DAYS} días. No se realizará ningún cargo a tu tarjeta.`}
                 </p>
                 {!isFree && (
                   <p className="text-xs text-amber-700 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">

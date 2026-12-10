@@ -73,14 +73,19 @@ export async function createMeetingToken(params: {
   }
 }
 
+export type RoomParticipant = { userId: string | null; joinedAt: Date; leftAt: Date | null };
+
 /**
- * Consulta a Daily quién estuvo realmente en una sala. Se usa como
- * reconciliación: si un webhook se perdió (deploy, caída momentánea), esto
- * lo suple al cerrar la cita.
+ * Consulta a Daily quién estuvo realmente en una sala. Es la segunda fuente
+ * (además de los webhooks) para saber quién se conectó.
+ *
+ * `ok` distingue "Daily respondió y no hubo nadie" de "no se pudo preguntar":
+ * solo lo primero sirve como prueba de que nadie entró.
  */
-export async function fetchRoomPresence(roomName: string): Promise<
-  Array<{ userId: string | null; joinedAt: Date; leftAt: Date | null }>
-> {
+export async function fetchRoomPresenceResult(roomName: string): Promise<{
+  ok: boolean;
+  participants: RoomParticipant[];
+}> {
   try {
     const response = await fetch(
       `${DAILY_BASE_URL}/meetings?room=${encodeURIComponent(roomName)}&limit=100`,
@@ -88,11 +93,12 @@ export async function fetchRoomPresence(roomName: string): Promise<
     );
     if (!response.ok) {
       console.warn('[Daily] fetchRoomPresence unavailable:', response.status);
-      return [];
+      return { ok: false, participants: [] };
     }
     const data = await response.json();
-    const out: Array<{ userId: string | null; joinedAt: Date; leftAt: Date | null }> = [];
-    for (const meeting of data.data ?? []) {
+    if (!data || !Array.isArray(data.data)) return { ok: false, participants: [] };
+    const out: RoomParticipant[] = [];
+    for (const meeting of data.data) {
       for (const p of meeting.participants ?? []) {
         if (!p.join_time) continue;
         const joinedAt = new Date(p.join_time * 1000);
@@ -102,11 +108,16 @@ export async function fetchRoomPresence(roomName: string): Promise<
         out.push({ userId: p.user_id ?? null, joinedAt, leftAt });
       }
     }
-    return out;
+    return { ok: true, participants: out };
   } catch (err) {
     console.warn('[Daily] fetchRoomPresence failed:', err);
-    return [];
+    return { ok: false, participants: [] };
   }
+}
+
+/** Compatibilidad: solo la lista (vacía también cuando Daily no respondió). */
+export async function fetchRoomPresence(roomName: string): Promise<RoomParticipant[]> {
+  return (await fetchRoomPresenceResult(roomName)).participants;
 }
 
 /**

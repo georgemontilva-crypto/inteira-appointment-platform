@@ -28,6 +28,7 @@ import { toast } from "sonner";
 
 // ─── Source labels ────────────────────────────────────────────────────────────
 const SOURCE_LABELS: Record<string, string> = {
+  refund: "Reintegro (15 días)",
   plan_basic: "Plan Básico",
   plan_pro: "Plan Pro",
   individual_basic: "Sesión Básica",
@@ -35,6 +36,7 @@ const SOURCE_LABELS: Record<string, string> = {
 };
 
 const SOURCE_COLORS: Record<string, string> = {
+  refund: "bg-amber-100 text-amber-700",
   plan_basic: "bg-blue-100 text-blue-700",
   plan_pro: "bg-primary/10 text-primary",
   individual_basic: "bg-emerald-100 text-emerald-700",

@@ -1,6 +1,8 @@
+import { randomInt } from "node:crypto";
 import type { Request, Response } from "express";
 import { Router } from "express";
 import { COOKIE_NAME, ONE_YEAR_MS } from "@shared/const";
+import { ageFromBirthDate, MIN_AGE_YEARS } from "@shared/policies";
 import { getSessionCookieOptions } from "./cookies";
 import { sdk } from "./sdk";
 import * as db from "../db";
@@ -103,7 +105,7 @@ emailAuthRouter.post("/request-otp", async (req: Request, res: Response) => {
   const lastName = parts.slice(1).join(" ") ?? "";
 
   // Generar código de 6 dígitos
-  const code = Math.floor(100000 + Math.random() * 900000).toString();
+  const code = randomInt(100000, 1000000).toString(); // generador criptográfico, no Math.random
   const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
   const expiresStr = expiresAt.toISOString().slice(0, 19).replace("T", " ");
 
@@ -123,10 +125,12 @@ emailAuthRouter.post("/request-otp", async (req: Request, res: Response) => {
 
 // ── POST /api/auth/email/register-otp — REGISTRO (crea nuevos usuarios) ───────
 emailAuthRouter.post("/register-otp", async (req: Request, res: Response) => {
-  const { firstName, lastName, email } = req.body as {
+  const { firstName, lastName, email, birthDate, acceptedTerms } = req.body as {
     firstName?: string;
     lastName?: string;
     email?: string;
+    birthDate?: string;
+    acceptedTerms?: boolean;
   };
 
   if (!firstName?.trim() || !lastName?.trim() || !email?.trim()) {
@@ -134,6 +138,18 @@ emailAuthRouter.post("/register-otp", async (req: Request, res: Response) => {
   }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return res.status(400).json({ error: "Email inválido" });
+  }
+  // Mayoría de edad y aceptación de términos: se validan aquí, no solo en el
+  // formulario, para que no se puedan saltar llamando al servidor directo.
+  const edad = typeof birthDate === "string" ? ageFromBirthDate(birthDate) : null;
+  if (edad === null || edad > 120) {
+    return res.status(400).json({ error: "Indica tu fecha de nacimiento." });
+  }
+  if (edad < MIN_AGE_YEARS) {
+    return res.status(400).json({ error: `Debes tener al menos ${MIN_AGE_YEARS} años para crear una cuenta.` });
+  }
+  if (acceptedTerms !== true) {
+    return res.status(400).json({ error: "Debes aceptar los Términos y Condiciones para crear tu cuenta." });
   }
 
   const dbConn = await getDb();
@@ -162,14 +178,14 @@ emailAuthRouter.post("/register-otp", async (req: Request, res: Response) => {
   });
 
   // Generar código de 6 dígitos
-  const code = Math.floor(100000 + Math.random() * 900000).toString();
+  const code = randomInt(100000, 1000000).toString(); // generador criptográfico, no Math.random
   const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
   const expiresStr = expiresAt.toISOString().slice(0, 19).replace("T", " ");
 
   await new Promise<void>((resolve, reject) => {
     client.execute(
-      "INSERT INTO emailOtps (email, code, firstName, lastName, expiresAt) VALUES (?, ?, ?, ?, ?)",
-      [email, code, firstName.trim(), lastName.trim(), expiresStr],
+      "INSERT INTO emailOtps (email, code, firstName, lastName, expiresAt, birthDate, acceptedTerms) VALUES (?, ?, ?, ?, ?, ?, 1)",
+      [email, code, firstName.trim(), lastName.trim(), expiresStr, birthDate],
       (err: any) => { if (err) reject(err); else resolve(); }
     );
   });
@@ -227,6 +243,23 @@ emailAuthRouter.post("/verify-otp", async (req: Request, res: Response) => {
     lastSignedIn: new Date(),
   });
   console.log("[Email OTP] upsertUser completed for:", email);
+
+  // Datos del registro (solo vienen en el alta): se guardan una vez.
+  if (otp.birthDate || otp.acceptedTerms) {
+    const nacimiento = otp.birthDate
+      ? (otp.birthDate instanceof Date ? otp.birthDate.toISOString().slice(0, 10) : String(otp.birthDate).slice(0, 10))
+      : null;
+    await new Promise<void>((resolve) => {
+      client.execute(
+        `UPDATE users
+            SET birthDate = COALESCE(birthDate, ?),
+                acceptedTermsAt = COALESCE(acceptedTermsAt, IF(?, NOW(), NULL))
+          WHERE email = ?`,
+        [nacimiento, otp.acceptedTerms ? 1 : 0, email],
+        (err: any) => { if (err) console.error("[Email OTP] datos de registro:", err?.message); resolve(); }
+      );
+    });
+  }
 
   // Debug: buscar también por email para ver si el problema es el openId
   const userByEmail = await new Promise<any>((resolve) => {

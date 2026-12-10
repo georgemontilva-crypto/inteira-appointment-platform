@@ -23,6 +23,7 @@ import {
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import { parseLocalDate } from "@/lib/utils";
+import { MIN_WITHDRAWAL_MXN, LATE_CANCEL_HOURS, PROFESSIONAL_PENALTY_MXN } from "@shared/policies";
 import DashboardLayout from "../components/DashboardLayout";
 import { VideoCallPanel } from "../components/VideoCallPanel";
 
@@ -45,6 +46,15 @@ const statusLabels: Record<string, string> = {
   cancelled: "Cancelada",
   no_show: "No se presentó",
 };
+
+/** Estado legible de una fila del historial de ganancias. */
+function estadoGanancia(e: any): string {
+  if (e.attendanceOutcome === "both_absent") return "Nadie se conectó";
+  if (e.attendanceOutcome === "user_absent" || e.appointmentStatus === "no-show") return "Cliente no se presentó";
+  if (e.appointmentStatus === "canceled") return "Cancelada por el cliente";
+  if (e.appointmentStatus === "completed") return "Realizada";
+  return "Acreditada";
+}
 
 export default function ProfessionalDashboard() {
   const { user, isAuthenticated, loading, refresh, logout } = useAuth();
@@ -83,6 +93,8 @@ export default function ProfessionalDashboard() {
   const [newBlockedDate, setNewBlockedDate] = useState("");
   const [newBlockedReason, setNewBlockedReason] = useState("");
   const [attendanceModal, setAttendanceModal] = useState<any | null>(null);
+  // Cita que el asesor quiere cancelar (abre la confirmación con las dos opciones)
+  const [cancelTarget, setCancelTarget] = useState<any | null>(null);
   const [withdrawalOpen, setWithdrawalOpen] = useState(false);
   const [withdrawalForm, setWithdrawalForm] = useState({
     amount: "",
@@ -263,11 +275,21 @@ export default function ProfessionalDashboard() {
   });
 
   const cancelMutation = trpc.appointment.cancelAppointment.useMutation({
-    onSuccess: () => {
-      toast.success("Cita cancelada");
+    onSuccess: (data: any) => {
+      if (data?.penalty) {
+        toast.success(
+          data.penalty.pending > 0
+            ? `Cita cancelada. Se descontaron $${data.penalty.charged} MXN y quedó un pago pendiente de $${data.penalty.pending} MXN.`
+            : `Cita cancelada. Se descontaron $${data.penalty.amount} MXN de tu wallet.`,
+          { duration: 8000 }
+        );
+      } else {
+        toast.success("Cita cancelada. El cliente recibió sus créditos de vuelta.");
+      }
+      setCancelTarget(null);
       refetchAppointments();
     },
-    onError: () => toast.error("Error al cancelar la cita"),
+    onError: (err) => toast.error(err.message || "Error al cancelar la cita"),
   });
 
   const completeMutation = trpc.appointment.completeAppointment.useMutation({
@@ -275,15 +297,17 @@ export default function ProfessionalDashboard() {
       toast.success("Sesión completada. El usuario debe calificar para liberar el pago.");
       refetchAppointments();
     },
-    onError: () => toast.error("Error al actualizar la cita"),
+    onError: (err) => toast.error(err.message || "Error al actualizar la cita"),
   });
 
+  // El servidor no toma el reporte de palabra: verifica quién estuvo en la
+  // sala y responde con lo que encontró.
   const markNoShowMutation = trpc.appointment.markNoShow.useMutation({
-    onSuccess: () => {
-      toast.success("No-show registrado.");
+    onSuccess: (data: any) => {
+      toast.info(data?.message ?? "Reporte recibido.", { duration: 8000 });
       refetchAppointments();
     },
-    onError: () => toast.error("Error al registrar no-show"),
+    onError: (err) => toast.error(err.message || "Error al registrar el reporte"),
   });
 
   // Registra la asistencia del profesional. Si no se registra, el cron trata la
@@ -541,7 +565,7 @@ export default function ProfessionalDashboard() {
   // Withdrawal modal derived values — must be at component level (used outside ganancias IIFE)
   const wAmount = parseFloat(withdrawalForm.amount || "0");
   const wBalance = parseFloat((wallet as any)?.wallet?.balance ?? "0");
-  const wValid = wAmount >= 1000 && wAmount <= wBalance && withdrawalForm.paymentDetails.trim().length > 0;
+  const wValid = wAmount >= MIN_WITHDRAWAL_MXN && wAmount <= wBalance && withdrawalForm.paymentDetails.trim().length > 0;
 
   return (
     <DashboardLayout>
@@ -896,6 +920,18 @@ export default function ProfessionalDashboard() {
                                 <MapPin className="w-3.5 h-3.5 mr-1.5" />
                                 Registrar llegada
                               </Button>
+                            </div>
+                          )}
+
+                          {/* Cancelar: solo antes de que empiece */}
+                          {apt.status === "scheduled" && startDate.getTime() > Date.now() && (
+                            <div className="mt-2 pl-[52px]">
+                              <button
+                                className="text-xs text-red-600 hover:text-red-700 underline underline-offset-2"
+                                onClick={() => setCancelTarget(apt)}
+                              >
+                                Cancelar cita
+                              </button>
                             </div>
                           )}
 
@@ -1638,11 +1674,25 @@ export default function ProfessionalDashboard() {
           const pendingWithdrawal = parseFloat((wallet as any)?.wallet?.pendingWithdrawal ?? "0");
           const withdrawals: any[] = (wallet as any)?.withdrawals ?? [];
           const hasPending = withdrawals.some((w) => w.status === "pending");
+          const policy = (wallet as any)?.policy ?? { minWithdrawal: MIN_WITHDRAWAL_MXN, isWithdrawalDay: false, commissionRate: 0.3, professionalRate: 0.7 };
+          const minCobro: number = policy.minWithdrawal;
+          const esLunes: boolean = policy.isWithdrawalDay;
+          const cargosPendientes = Number((wallet as any)?.pendingCharges ?? 0);
+          const cargos: any[] = (wallet as any)?.penalties ?? [];
 
           // Desglose 70/30 sumado sobre las sesiones que ya se acreditaron.
           // Se calcula desde los montos reales de cada sesión, no desde el
           // porcentaje teórico, para que cuadre con el historial de abajo.
-          const sesiones = (earningsHistory as any[]) ?? [];
+          const todas = (earningsHistory as any[]) ?? [];
+          // El desglose 70/30 solo cuenta las sesiones con reparto normal. Quedan
+          // fuera las que no lo tienen: la compensación fija cuando el cliente
+          // cancela tarde (comisión 0) y las citas a las que nadie se conectó
+          // (el asesor recibe 0). Ambas siguen en el historial de abajo.
+          const tasa = (e: any) => parseFloat(e.commissionRate ?? "0");
+          const sesiones = todas.filter((e) => tasa(e) > 0 && tasa(e) < 1);
+          const compensaciones = todas
+            .filter((e) => tasa(e) === 0)
+            .reduce((t, e) => t + parseFloat(e.netAmount ?? "0"), 0);
           const totalBruto = sesiones.reduce((t, e) => t + parseFloat(e.grossAmount ?? "0"), 0);
           const totalMio = sesiones.reduce((t, e) => t + parseFloat(e.netAmount ?? "0"), 0);
           const totalComision = sesiones.reduce((t, e) => t + parseFloat(e.commissionAmount ?? "0"), 0);
@@ -1679,7 +1729,7 @@ export default function ProfessionalDashboard() {
             ) : (
               <button
                 onClick={() => setWithdrawalOpen(true)}
-                disabled={balance < 1000}
+                disabled={balance < minCobro || !esLunes}
                 className="w-full rounded-2xl border border-[rgba(96,117,98,0.3)] bg-white px-4 py-3 flex items-center justify-between hover:bg-[#f0f4f0] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <div className="flex items-center gap-3">
@@ -1687,8 +1737,14 @@ export default function ProfessionalDashboard() {
                     <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#607562" strokeWidth="2" strokeLinecap="round"><path d="M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
                   </div>
                   <div className="text-left">
-                    <p className="text-sm font-semibold text-[#2d3a2e]">Solicitar retiro</p>
-                    <p className="text-xs text-[#93A295]">{balance < 1000 ? "Mínimo $1,000 MXN para retirar" : `Disponible: $${balance.toFixed(2)} MXN`}</p>
+                    <p className="text-sm font-semibold text-[#2d3a2e]">Solicitar cobro</p>
+                    <p className="text-xs text-[#93A295]">
+                      {balance < minCobro
+                        ? `Mínimo $${minCobro} MXN para solicitar el cobro`
+                        : !esLunes
+                          ? `Disponible: $${balance.toFixed(2)} MXN · el cobro se solicita los lunes`
+                          : `Disponible: $${balance.toFixed(2)} MXN`}
+                    </p>
                   </div>
                 </div>
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#93A295" strokeWidth="2" strokeLinecap="round"><polyline points="9 18 15 12 9 6"/></svg>
@@ -1748,6 +1804,12 @@ export default function ProfessionalDashboard() {
                     <span className="font-semibold text-[#2d3a2e]">Tu parte (70%)</span>
                     <span className="font-bold text-[#607562]">{pesos(totalMio)}</span>
                   </div>
+                  {compensaciones > 0 && (
+                    <div className="flex items-center justify-between px-4 py-3">
+                      <span className="text-[#93A295]">Compensaciones por cancelación tardía del cliente</span>
+                      <span className="font-medium text-[#607562]">+{pesos(compensaciones)}</span>
+                    </div>
+                  )}
                 </div>
                 <p className="px-4 py-3 text-[11px] leading-snug text-[#93A295] border-t border-[rgba(96,117,98,0.08)]">
                   La comisión ya está descontada: el balance que ves arriba es tu 70%, y los
@@ -1771,13 +1833,18 @@ export default function ProfessionalDashboard() {
                   {(earningsHistory as any[]).map((e) => (
                     <div key={e.id} className="flex items-center justify-between px-4 py-3">
                       <div>
-                        <p className="text-sm font-medium text-[#2d3a2e]">Cita #{e.appointmentId}</p>
+                        <p className="text-sm font-medium text-[#2d3a2e]">
+                          Cita #{e.appointmentId}
+                          <span className="ml-2 text-[10px] font-semibold rounded-full px-1.5 py-0.5 bg-[#f0f4f0] text-[#607562] align-middle">
+                            {estadoGanancia(e)}
+                          </span>
+                        </p>
                         <p className="text-xs text-[#93A295]">{e.appointmentDate ? format(parseLocalDate(e.appointmentDate), "d MMM yyyy 'a las' HH:mm", { locale: es }) : "—"}</p>
                       </div>
                       <div className="text-right">
                         <p className="text-sm font-bold text-[#607562]">+${parseFloat(e.netAmount).toFixed(2)} MXN</p>
                         <p className="text-xs text-[#93A295]">
-                          Sesión ${parseFloat(e.grossAmount ?? "0").toFixed(2)} · comisión ${parseFloat(e.commissionAmount).toFixed(2)}
+                          Precio ${parseFloat(e.grossAmount ?? "0").toFixed(2)} · comisión ${parseFloat(e.commissionAmount).toFixed(2)}
                         </p>
                       </div>
                     </div>
@@ -1785,6 +1852,52 @@ export default function ProfessionalDashboard() {
                 </div>
               )}
             </div>
+
+            {/* Cargos por no presentarse o cancelar tarde */}
+            {cargos.length > 0 && (
+              <div className="rounded-2xl border border-[rgba(96,117,98,0.15)] bg-white overflow-hidden">
+                <div className="px-4 py-3 border-b border-[rgba(96,117,98,0.1)] flex items-center justify-between">
+                  <p className="text-sm font-semibold text-[#2d3a2e]">Cargos</p>
+                  {cargosPendientes > 0 && (
+                    <span className="text-xs font-semibold text-amber-700">Pendiente: ${cargosPendientes.toFixed(2)} MXN</span>
+                  )}
+                </div>
+                {cargosPendientes > 0 && (
+                  <p className="px-4 py-2 text-xs text-amber-800 bg-amber-50">
+                    No había saldo suficiente para cubrir un cargo. El pendiente se descuenta de tus próximas ganancias.
+                  </p>
+                )}
+                <div className="divide-y divide-[rgba(96,117,98,0.08)]">
+                  {cargos.map((c) => {
+                    const pendiente = Number(c.amount) - Number(c.collectedAmount ?? 0);
+                    return (
+                      <div key={c.id} className="flex items-center justify-between px-4 py-3">
+                        <div>
+                          <p className="text-sm font-medium text-[#2d3a2e]">
+                            {c.penaltyType === "no_show" ? "No te conectaste a la cita" : "Cancelación con menos de 4 horas"}
+                            {c.appointmentId ? ` · #${c.appointmentId}` : ""}
+                          </p>
+                          <p className="text-xs text-[#93A295]">
+                            {c.appointmentDate ? format(parseLocalDate(c.appointmentDate), "d MMM yyyy 'a las' HH:mm", { locale: es }) : "—"}
+                          </p>
+                        </div>
+                        <div className="text-right">
+                          <p className="text-sm font-bold text-red-600">−${Number(c.amount).toFixed(2)} MXN</p>
+                          <p className="text-xs text-[#93A295]">
+                            {c.status === "waived" ? "Condonado" : pendiente > 0 ? `Pendiente $${pendiente.toFixed(2)}` : "Cobrado"}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <p className="text-xs text-[#93A295] text-center">
+              De cada sesión recibes el {Math.round(policy.professionalRate * 100)}% y la comisión de Inteira es del {Math.round(policy.commissionRate * 100)}%.
+              El cobro se solicita los lunes, con un mínimo de ${minCobro} MXN.
+            </p>
           </div>
           );
         })()}
@@ -1811,11 +1924,11 @@ export default function ProfessionalDashboard() {
                 <label className="text-xs font-semibold text-[#93A295] uppercase tracking-wider">Monto a retirar (MXN)</label>
                 <input
                   type="number"
-                  min={1000}
+                  min={MIN_WITHDRAWAL_MXN}
                   max={wBalance}
                   value={withdrawalForm.amount}
                   onChange={(e) => setWithdrawalForm({ ...withdrawalForm, amount: e.target.value })}
-                  placeholder="Mínimo $1,000"
+                  placeholder={`Mínimo $${MIN_WITHDRAWAL_MXN}`}
                   className="mt-1 w-full rounded-xl border border-[rgba(96,117,98,0.2)] px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[rgba(96,117,98,0.3)]"
                 />
                 <p className="text-[11px] text-[#93A295] mt-1">Disponible: ${wBalance.toFixed(2)} MXN</p>
@@ -2146,6 +2259,47 @@ export default function ProfessionalDashboard() {
         />
       )}
       </div>
+
+      {/* ─── Cancelar cita (asesor) ─── */}
+      {cancelTarget && (() => {
+        const horas = (parseLocalDate(cancelTarget.appointmentDate).getTime() - Date.now()) / 3_600_000;
+        const tarde = horas < LATE_CANCEL_HOURS;
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm px-4">
+            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6 space-y-4">
+              <div className="text-center space-y-2">
+                <h2 className="text-base font-bold">Cancelar cita</h2>
+                <p className="text-xs text-muted-foreground">
+                  {cancelTarget.userName ?? `Usuario #${cancelTarget.userId}`} ·{" "}
+                  {format(parseLocalDate(cancelTarget.appointmentDate), "d MMM yyyy 'a las' HH:mm", { locale: es })}
+                </p>
+                <p className="text-sm text-[#2d3a2e]">
+                  {tarde
+                    ? `Cancelar esta cita faltando menos de ${LATE_CANCEL_HOURS} horas genera un cargo de $${PROFESSIONAL_PENALTY_MXN} MXN. ¿Aceptas el cargo y cancelas, o prefieres tomar la llamada?`
+                    : "¿Seguro que quieres cancelar esta cita? Tu cliente recibirá sus créditos de vuelta. No se genera ningún cargo."}
+                </p>
+              </div>
+              <div className="flex flex-col gap-2">
+                <Button
+                  variant="outline"
+                  className="border-red-200 text-red-600 hover:bg-red-50"
+                  disabled={cancelMutation.isPending}
+                  onClick={() => cancelMutation.mutate({ appointmentId: cancelTarget.id, acceptPenalty: tarde })}
+                >
+                  {cancelMutation.isPending ? "Cancelando…" : tarde ? `Aceptar el cargo de $${PROFESSIONAL_PENALTY_MXN} y cancelar` : "Sí, cancelar la cita"}
+                </Button>
+                <Button
+                  className="gradient-brand text-white border-0"
+                  disabled={cancelMutation.isPending}
+                  onClick={() => setCancelTarget(null)}
+                >
+                  {tarde ? "Tomar la llamada" : "Volver"}
+                </Button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* ─── Modal de asistencia ─── */}
       {attendanceModal && (

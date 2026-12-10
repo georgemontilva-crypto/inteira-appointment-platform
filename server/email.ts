@@ -2,6 +2,7 @@
  * Email service for automatic notifications
  * Uses Resend API (or fallback to console logging in dev)
  */
+import { SUPPORT_EMAIL, PROFESSIONAL_PENALTY_MXN, REFUND_CREDIT_DAYS, MIN_WITHDRAWAL_MXN } from "@shared/policies";
 
 
 export interface EmailData {
@@ -9,6 +10,39 @@ export interface EmailData {
   subject: string;
   html: string;
   attachments?: Array<{ filename: string; content: string }>;
+  /** Con qué cita y usuario se relaciona este correo, para el historial. */
+  log?: { type: string; appointmentId?: number | null; userId?: number | null };
+}
+
+/**
+ * Deja constancia de cada correo (fecha y estado de envío) en emailLogs,
+ * ligado a la cita y al usuario cuando se conocen. Nunca detiene el envío.
+ */
+async function logEmail(data: EmailData, status: "sent" | "failed", errorMessage?: string): Promise<void> {
+  try {
+    const { getDb } = await import("./db");
+    const db = await getDb();
+    if (!db) return;
+    await new Promise<void>((resolve) => {
+      (db as any).$client.execute(
+        `INSERT INTO emailLogs (recipientEmail, emailType, appointmentId, userId, subject, status, errorMessage, sentAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          String(data.to).slice(0, 320),
+          (data.log?.type ?? "general").slice(0, 64),
+          data.log?.appointmentId ?? null,
+          data.log?.userId ?? null,
+          String(data.subject ?? "").slice(0, 255),
+          status,
+          errorMessage ? errorMessage.slice(0, 2000) : null,
+          status === "sent" ? new Date().toISOString().slice(0, 19).replace("T", " ") : null,
+        ],
+        (err: any) => { if (err) console.error("[Email] no se pudo registrar el correo:", err?.message); resolve(); }
+      );
+    });
+  } catch (e: any) {
+    console.error("[Email] logEmail:", e?.message);
+  }
 }
 
 const RESEND_API_KEY = process.env.RESEND_API_KEY;
@@ -18,6 +52,7 @@ async function sendEmail(data: EmailData): Promise<boolean> {
   if (!RESEND_API_KEY) {
     console.log(`[Email] DEV MODE - Would send email to ${data.to}:`);
     console.log(`  Subject: ${data.subject}`);
+    await logEmail(data, "sent");
     return true;
   }
 
@@ -42,12 +77,15 @@ async function sendEmail(data: EmailData): Promise<boolean> {
     if (!response.ok) {
       const error = await response.text();
       console.error("[Email] Send failed:", error);
+      await logEmail(data, "failed", error);
       return false;
     }
 
+    await logEmail(data, "sent");
     return true;
   } catch (error) {
     console.error("[Email] Error sending email:", error);
+    await logEmail(data, "failed", String((error as any)?.message ?? error));
     return false;
   }
 }
@@ -511,35 +549,84 @@ export async function sendWelcomeEmail(params: {
 }
 
 // 9. Credits purchase confirmation
+const PRODUCT_LABELS: Record<string, { kind: "membresía" | "sesión individual"; name: string }> = {
+  plan_basic: { kind: "membresía", name: "Plan Básico" },
+  plan_pro: { kind: "membresía", name: "Plan Pro" },
+  individual_basic: { kind: "sesión individual", name: "Sesión Básica" },
+  individual_premium: { kind: "sesión individual", name: "Sesión Premium" },
+};
+
 export async function sendCreditsPurchaseConfirmation(params: {
   userEmail: string;
   userName: string;
   credits: number;
   priceMXN: number;
   expiresAt: Date;
+  productType?: string;
+  userId?: number;
 }): Promise<boolean> {
-  const expiresStr = params.expiresAt.toLocaleDateString("es-MX", {
-    year: "numeric", month: "long", day: "numeric",
-  });
+  const fmt = (d: Date) =>
+    d.toLocaleDateString("es-MX", { year: "numeric", month: "long", day: "numeric", timeZone: "America/Mexico_City" });
+  const product = PRODUCT_LABELS[params.productType ?? ""];
+  const productLine = product ? `${product.kind} ${product.name}` : "créditos";
+  const activeLine = product
+    ? product.kind === "membresía"
+      ? `Ya tienes activa tu membresía <strong>${product.name}</strong>.`
+      : `Ya tienes activa tu sesión individual <strong>${product.name}</strong>.`
+    : "Tus créditos ya están disponibles.";
 
   const content = `
-    <p>Hola <strong>${params.userName}</strong>,</p>
-    <p>Tu compra de créditos ha sido procesada exitosamente. 🎉</p>
+    <p>Hola, <strong>${esc(params.userName)}</strong>:</p>
+    <p>¡Felicidades! Tu compra se realizó con éxito. ${activeLine}</p>
+    <p><strong>Detalles de tu compra</strong></p>
     <div class="info-box">
-      <p><strong>Créditos adquiridos:</strong> ${params.credits.toLocaleString("es-MX")} créditos</p>
-      <p><strong>Total pagado:</strong> $${params.priceMXN.toLocaleString("es-MX")} MXN</p>
-      <p><strong>Válidos hasta:</strong> ${expiresStr}</p>
+      <p><strong>Producto:</strong> ${productLine}</p>
+      <p><strong>Créditos incluidos:</strong> ${params.credits.toLocaleString("es-MX")}</p>
+      <p><strong>Fecha de compra:</strong> ${fmt(new Date())}</p>
+      <p><strong>Vigencia de los créditos:</strong> 60 días naturales desde la fecha de compra, hasta el ${fmt(params.expiresAt)}</p>
     </div>
-    <p>Ya puedes usar tus créditos para agendar sesiones con nuestros especialistas.</p>
+    <p>Ten en cuenta que los créditos no utilizados vencerán al terminar su vigencia. Son personales, no transferibles y no canjeables por dinero. La compra no es transferible ni reembolsable, salvo las devoluciones que correspondan al medio de pago conforme a la ley.</p>
+    <p>Tu compra no se renueva ni genera cobros automáticos.</p>
+    <p>Por tu seguridad, no pagues a los Asesores fuera de la Plataforma. INTEIRA no puede gestionar reintegros ni reclamaciones por pagos realizados fuera de ella.</p>
+    <p>Gracias por elegir INTEIRA.</p>
     <a href="https://inteira.app/especialidades" class="btn">Agendar una sesión</a>
-    <div class="divider"></div>
-    <p style="font-size:13px; color:#6b7280;">Los créditos tienen una vigencia de 60 días a partir de su adquisición. Consulta tu saldo en tu wallet.</p>
   `;
 
   return sendEmail({
     to: params.userEmail,
-    subject: `✅ Compra de créditos confirmada — ${params.credits.toLocaleString("es-MX")} créditos`,
+    subject: "¡Tu compra en INTEIRA fue exitosa!",
     html: baseTemplate(content),
+    log: { type: "purchase_confirmation", userId: params.userId ?? null },
+  });
+}
+
+/** Faltan 5 días para que termine la membresía. */
+export async function sendMembershipExpiringEmail(params: {
+  to: string;
+  name: string;
+  userId: number;
+  planName: string;
+  remaining: number;
+  expiresAt: Date;
+}): Promise<boolean> {
+  const fecha = params.expiresAt.toLocaleDateString("es-MX", {
+    year: "numeric", month: "long", day: "numeric", timeZone: "America/Mexico_City",
+  });
+  const content = `
+    <p>Hola, <strong>${esc(params.name)}</strong>:</p>
+    <p>Faltan <strong>5 días</strong> para que termine tu membresía <strong>${esc(params.planName)}</strong>.</p>
+    <div class="info-box">
+      <p><strong>Créditos disponibles:</strong> ${params.remaining.toLocaleString("es-MX")}</p>
+      <p><strong>Vigentes hasta:</strong> ${fecha}</p>
+    </div>
+    <p>Los créditos no utilizados vencen al terminar su vigencia. Tu membresía no se renueva ni genera cobros automáticos: si quieres continuar, puedes adquirirla de nuevo cuando gustes.</p>
+    <a href="https://inteira.app/especialidades" class="btn">Agendar una sesión</a>
+  `;
+  return sendEmail({
+    to: params.to,
+    subject: "Faltan 5 días para que termine tu membresía",
+    html: baseTemplate(content),
+    log: { type: "membership_expiring", userId: params.userId },
   });
 }
 
@@ -849,3 +936,146 @@ export async function sendProfessionalApplicationReceived(params: {
     html: baseTemplate(content),
   });
 }
+
+
+// ═══ Reglas de asistencia, cancelación tardía y saldo (textos aprobados) ═════
+
+
+type PolicyBase = {
+  to: string;
+  name: string;
+  appointmentId: number;
+  userId: number;
+  appointmentDate: Date;
+  timezoneOffsetMinutes?: number | null;
+};
+
+function when(p: PolicyBase) {
+  return formatDateTimeForEmail(p.appointmentDate, p.timezoneOffsetMinutes ?? -360);
+}
+
+/** "hasta el [fecha y hora de vencimiento]" en la hora del destinatario. */
+function expiryText(expiresAt: Date | null | undefined, tz?: number | null): string {
+  if (!expiresAt) return "";
+  const { dateStr, timeStr } = formatDateTimeForEmail(expiresAt, tz ?? -360);
+  return `${dateStr} a las ${timeStr}`;
+}
+
+function pendingLine(pending: number, text: (monto: string) => string): string {
+  return pending > 0 ? ` ${text(`$${pending} MXN`)}` : "";
+}
+
+function policyEmail(p: PolicyBase, type: string, subject: string, paragraphs: string[], cta?: { href: string; label: string }) {
+  const content = `
+    <p>Hola, <strong>${esc(p.name)}</strong>.</p>
+    ${paragraphs.map((t) => `<p>${t}</p>`).join("\n")}
+    ${cta ? `<a href="${cta.href}" class="btn">${cta.label}</a>` : ""}
+  `;
+  return sendEmail({
+    to: p.to,
+    subject,
+    html: baseTemplate(content),
+    log: { type, appointmentId: p.appointmentId, userId: p.userId },
+  });
+}
+
+/** El asesor no se presentó → correo al cliente con su reintegro. */
+export function sendProfessionalNoShowToClient(p: PolicyBase & { refunded: number; expiresAt: Date | null }) {
+  const { dateStr, timeStr } = when(p);
+  return policyEmail(p, "professional_no_show_client", "Tu especialista no se conectó — reintegramos tus créditos", [
+    `El profesional no se conectó a tu cita del ${dateStr} a las ${timeStr}. Reintegramos <strong>${p.refunded} créditos</strong> a tu cuenta.`,
+    `Puedes usarlos durante los ${REFUND_CREDIT_DAYS} días posteriores a este reembolso, hasta el ${expiryText(p.expiresAt, p.timezoneOffsetMinutes)}.`,
+  ], { href: "https://inteira.app/wallet", label: "Ver mi wallet" });
+}
+
+/** El asesor no se presentó → correo al asesor con el cargo. */
+export function sendProfessionalNoShowToProfessional(p: PolicyBase & { clientName: string; charged: number; pending: number; bothAbsent?: boolean }) {
+  const { dateStr, timeStr } = when(p);
+  return policyEmail(p, "professional_no_show_professional", "Registramos que no te conectaste a una cita", [
+    `Registramos que no te conectaste a la cita con ${esc(p.clientName)} del ${dateStr} a las ${timeStr}. Se descontaron $${PROFESSIONAL_PENALTY_MXN} MXN de tu wallet.${pendingLine(p.pending, (m) => `Quedó un pago pendiente de ${m}.`)}`,
+    ...(p.bothAbsent ? [`${esc(p.clientName)} tampoco se conectó, así que la sesión se cerró sin generar pago.`] : []),
+    `Si consideras que hubo un error, contáctanos en <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a>.`,
+  ]);
+}
+
+/** El asesor canceló con menos de 4 horas → correo al cliente. */
+export function sendProfessionalLateCancelToClient(p: PolicyBase & { professionalName: string; refunded: number; expiresAt: Date | null }) {
+  const { dateStr, timeStr } = when(p);
+  return policyEmail(p, "professional_late_cancel_client", `Tu cita con ${p.professionalName} fue cancelada`, [
+    `${esc(p.professionalName)} canceló tu cita del ${dateStr} a las ${timeStr}. Reintegramos <strong>${p.refunded} créditos</strong> a tu cuenta.`,
+    `Puedes usarlos durante los ${REFUND_CREDIT_DAYS} días posteriores a este reembolso, hasta el ${expiryText(p.expiresAt, p.timezoneOffsetMinutes)}.`,
+  ], { href: "https://inteira.app/especialidades", label: "Agendar nueva cita" });
+}
+
+/** El asesor canceló con menos de 4 horas → confirmación del cargo al asesor. */
+export function sendProfessionalLateCancelToProfessional(p: PolicyBase & { clientName: string; charged: number; pending: number }) {
+  const { dateStr, timeStr } = when(p);
+  return policyEmail(p, "professional_late_cancel_professional", "Confirmación de cargo por cancelación", [
+    `Cancelaste la cita con ${esc(p.clientName)} del ${dateStr} a las ${timeStr} faltando menos de 4 horas. Se descontaron $${PROFESSIONAL_PENALTY_MXN} MXN de tu wallet.${pendingLine(p.pending, (m) => `Quedó un pago pendiente de ${m}.`)}`,
+    `Si consideras que hubo un error, contáctanos en <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a>.`,
+  ]);
+}
+
+/** El cliente no se presentó → correo al cliente. */
+export function sendClientNoShowToClient(p: PolicyBase) {
+  const { dateStr, timeStr } = when(p);
+  return policyEmail(p, "client_no_show_client", "No registramos tu conexión a la cita", [
+    `No registramos tu conexión a la cita del ${dateStr} a las ${timeStr}. La sesión se cerró y se aplicó la política de no-show.`,
+    `Si consideras que hubo un error, contáctanos en <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a>.`,
+  ]);
+}
+
+/** El cliente no se presentó → correo al asesor. */
+export function sendClientNoShowToProfessional(p: PolicyBase & { clientName: string }) {
+  const { dateStr, timeStr } = when(p);
+  return policyEmail(p, "client_no_show_professional", `${p.clientName} no se conectó a la cita`, [
+    `${esc(p.clientName)} no se conectó a la cita del ${dateStr} a las ${timeStr}. La sesión se cerró y el pago se procesará conforme a la política de no-show.`,
+  ]);
+}
+
+/** El cliente canceló con menos de 4 horas → correo al cliente. */
+export function sendClientLateCancelToClient(p: PolicyBase & { charged: number; refunded: number; expiresAt: Date | null; pending?: number }) {
+  return policyEmail(p, "client_late_cancel_client", "Cancelaste tu cita con menos de 4 horas", [
+    `Por cancelar faltando menos de 4 horas, se descontaron $${p.charged} MXN de tu wallet y reintegramos <strong>${p.refunded} créditos</strong>.`,
+    ...(p.refunded > 0 ? [`Puedes usarlos durante los ${REFUND_CREDIT_DAYS} días posteriores a este reembolso, hasta el ${expiryText(p.expiresAt, p.timezoneOffsetMinutes)}.`] : []),
+    ...(p.pending && p.pending > 0 ? [`Tienes un pago pendiente de $${p.pending} MXN.`] : []),
+  ], { href: "https://inteira.app/wallet", label: "Ver mi wallet" });
+}
+
+/** El cliente canceló con menos de 4 horas → correo al asesor. */
+export function sendClientLateCancelToProfessional(p: PolicyBase & { clientName: string; credited: number }) {
+  const { dateStr, timeStr } = when(p);
+  return policyEmail(p, "client_late_cancel_professional", `${p.clientName} canceló la cita`, [
+    `${esc(p.clientName)} canceló la cita del ${dateStr} a las ${timeStr}, faltando menos de 4 horas. La cancelación quedó registrada en tu historial.`,
+    ...(p.credited > 0 ? [`Es por eso que reintegramos $${p.credited} MXN a tu wallet.`] : []),
+  ], { href: "https://inteira.app/panel-profesional", label: "Ver mi panel" });
+}
+
+/** Saldo insuficiente del asesor: queda un pago pendiente. */
+export function sendPendingChargeNotice(p: PolicyBase & { pending: number; reason: string }) {
+  const { dateStr, timeStr } = when(p);
+  return policyEmail(p, "pending_charge", "Tienes un pago pendiente en Inteira", [
+    `No había saldo suficiente en tu wallet. Tienes un pago pendiente de <strong>$${p.pending} MXN</strong>.`,
+    `Motivo: ${esc(p.reason)}. Cita relacionada: ${dateStr} a las ${timeStr}.`,
+    `Se descontará de tus próximas ganancias. Consulta el detalle en la sección Ganancias de tu panel.`,
+  ], { href: "https://inteira.app/panel-profesional#ganancias", label: "Ver el detalle" });
+}
+
+/** El saldo del asesor ya alcanza el mínimo de cobro. */
+export function sendWithdrawalAvailableEmail(p: { to: string; name: string; userId: number }) {
+  const content = `
+    <p>Hola, <strong>${esc(p.name)}</strong>:</p>
+    <p>Si tu saldo disponible es de $${MIN_WITHDRAWAL_MXN} MXN o más, puedes solicitar el cobro desde la plataforma. La opción para solicitarlo estará disponible los lunes.</p>
+    <p>Puedes seguir consultando el balance de tus ganancias en tu perfil.</p>
+    <p>Los pagos de los usuarios se procesan en pesos mexicanos mediante Stripe, en una página segura. INTEIRA no recibe ni almacena los datos de sus tarjetas; conserva únicamente el identificador del pago, el monto, la moneda y la fecha.</p>
+    <p>Para conocer más detalles, consulta los <a href="https://inteira.app/terminos">Términos y Condiciones</a>. Si tienes dudas, escríbenos a <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a>.</p>
+    <p>INTEIRA</p>
+  `;
+  return sendEmail({
+    to: p.to,
+    subject: "Tu saldo está disponible para solicitar un cobro",
+    html: baseTemplate(content),
+    log: { type: "withdrawal_available", userId: p.userId },
+  });
+}
+

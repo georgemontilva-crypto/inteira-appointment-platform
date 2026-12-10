@@ -297,7 +297,13 @@ async function main() {
   await presencia(poquito, "professional", 0, 10);
   await presencia(poquito, "user", 8, 30);
 
+  const walletDe = async (pid: number) => Number((await q("SELECT balance FROM professionalWallet WHERE professionalId = ?", [pid]))[0]?.balance ?? 0);
+  const cargos = async (citaId: number) => (await q("SELECT * FROM professionalPenalties WHERE appointmentId = ?", [citaId]));
+  const resultado = async (citaId: number) => (await q("SELECT attendanceOutcome FROM appointments WHERE id = ?", [citaId]))[0]?.attendanceOutcome;
+  const lotesReintegro = async (u: any) => (await q("SELECT remaining, TIMESTAMPDIFF(HOUR, UTC_TIMESTAMP(), expiresAt) AS horas FROM creditBatches WHERE userId = ? AND source = 'refund' ORDER BY id DESC", [u.id]));
+
   const saldoBetoAntesCron = await saldo(beto);
+  const saldoAnaAntesCron = await saldo(ana);
   await runAttendanceCron();
 
   check("Realizada: queda 'completed'", (await estado(realizada.id)) === "completed", await estado(realizada.id));
@@ -308,12 +314,25 @@ async function main() {
   check("Asesor ausente: la cita se cancela", (await estado(asesorFalta.id)) === "canceled", await estado(asesorFalta.id));
   check("Asesor ausente: Beto recupera sus 350", (await saldo(beto)) === saldoBetoAntesCron + 350, { antes: saldoBetoAntesCron, despues: await saldo(beto) });
   check("Asesor ausente: el asesor no cobra", !(await ganancia(asesorFalta.id)));
+  const loteBeto = (await lotesReintegro(beto))[0];
+  check("Asesor ausente: el reintegro vence a los 15 días", loteBeto && Number(loteBeto.remaining) === 350 && Number(loteBeto.horas) >= 15 * 24 - 2 && Number(loteBeto.horas) <= 15 * 24, loteBeto);
+  const cargoFalta = (await cargos(asesorFalta.id))[0];
+  check("Asesor ausente: se le cargan $100 por no presentarse", cargoFalta && Number(cargoFalta.amount) === 100 && cargoFalta.penaltyType === "no_show", cargoFalta);
 
   check("Cliente ausente: queda 'no-show'", (await estado(clienteFalta.id)) === "no-show", await estado(clienteFalta.id));
   check("Cliente ausente: se consumen los créditos y el asesor cobra", (await consumido(clienteFalta.id)).includes("consumed") && !!(await ganancia(clienteFalta.id)), await consumido(clienteFalta.id));
 
-  check("Nadie entró: va a revisión, sin cobrar ni pagar", (await estado(nadie.id)) === "pending_review" && !(await ganancia(nadie.id)), await estado(nadie.id));
-  check("Coincidieron 2 min: va a revisión", (await estado(poquito.id)) === "pending_review", await estado(poquito.id));
+  // Nadie entró y Daily confirma que la sala estuvo vacía: ambos faltaron.
+  check("Ambos ausentes: queda 'no-show' con resultado both_absent", (await estado(nadie.id)) === "no-show" && (await resultado(nadie.id)) === "both_absent", { estado: await estado(nadie.id), resultado: await resultado(nadie.id) });
+  check("Ambos ausentes: el cliente pierde sus créditos (no-show)", (await consumido(nadie.id)).includes("consumed") && !(await consumido(nadie.id)).includes("refund"), await consumido(nadie.id));
+  const gNadie = await ganancia(nadie.id);
+  check("Ambos ausentes: el asesor no cobra; los 350 quedan a favor de Inteira", gNadie && Number(gNadie.netAmount) === 0 && Number(gNadie.commissionAmount) === 350, gNadie);
+  const cargoNadie = (await cargos(nadie.id))[0];
+  check("Ambos ausentes: el asesor además paga sus $100", cargoNadie && Number(cargoNadie.amount) === 100, cargoNadie);
+  check("Coincidieron 2 min: va a revisión", (await estado(poquito.id)) === "pending_review" && (await resultado(poquito.id)) === "needs_review", { estado: await estado(poquito.id), resultado: await resultado(poquito.id) });
+  // Wallet de Pablo: +245 (realizada) −100 (faltó) +245 (cliente faltó) −100 (ambos faltaron)
+  check("Wallet del asesor: 245 − 100 + 245 − 100 = 290", (await walletDe(proId)) === 290, await walletDe(proId));
+  check("Saldo de Ana tras el cron: solo bajó lo consumido, sin reintegros de más", (await saldo(ana)) === saldoAnaAntesCron, { antes: saldoAnaAntesCron, despues: await saldo(ana) });
 
   // Segunda pasada del cron: no debe volver a cobrar ni a pagar nada
   const saldosAntes2 = [await saldo(ana), await saldo(beto)];
@@ -326,10 +345,18 @@ async function main() {
     { saldosAntes2, despues: [await saldo(ana), await saldo(beto)], gananciasAntes2, gananciasDespues2 }
   );
 
-  // Revisión tras 8 h sin reseña: se completa y se paga (comportamiento actual)
+  // Una cita en revisión de asistencia NO se paga sola a las 8 h (antes sí).
   await q("UPDATE appointments SET updatedAt = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 9 HOUR) WHERE id IN (?, ?)", [nadie.id, poquito.id]);
   await runAttendanceCron();
-  check("Revisión online >8 h: se cierra como 'completed'", (await estado(nadie.id)) === "completed", await estado(nadie.id));
+  check("Revisión de asistencia >8 h: NO se paga sola", (await estado(poquito.id)) === "pending_review" && !(await ganancia(poquito.id)), await estado(poquito.id));
+  const resenaEnRevision = await espera(() => llamar(ana).appointment.submitReview({ appointmentId: poquito.id, rating: 5 }));
+  check("Revisión de asistencia: una reseña no libera el pago", !resenaEnRevision.ok);
+  const pendientes = await llamar(admin).admin.listAttendanceReviews();
+  check("Admin: la cita aparece en revisión con sus conexiones", (pendientes as any[]).some((c) => c.id === poquito.id && c.presence.length === 2), (pendientes as any[]).map((c) => c.id));
+  await llamar(admin).admin.resolveAttendanceReview({ appointmentId: poquito.id, decision: "held" });
+  check("Admin resuelve 'realizada': se completa y el asesor cobra 245", (await estado(poquito.id)) === "completed" && Number((await ganancia(poquito.id))?.netAmount) === 245, await estado(poquito.id));
+  const dobleResolucion = await espera(() => llamar(admin).admin.resolveAttendanceReview({ appointmentId: poquito.id, decision: "refund" }));
+  check("Admin: una cita ya resuelta no se resuelve dos veces", !dobleResolucion.ok);
 
   // ═══ 6. PRESENCIAL ═════════════════════════════════════════════════════════
   // Paula registra su consultorio; mientras está pendiente no hay presencial.
@@ -408,8 +435,11 @@ async function main() {
   await q("UPDATE appointments SET appointmentDate = DATE_ADD(UTC_TIMESTAMP(), INTERVAL 2 HOUR), createdAt = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 6 HOUR) WHERE id = ?", [filaTardia.id]);
   const saldoAntesTardia = await saldo(ana);
   await llamar(ana).appointment.cancelAppointment({ appointmentId: filaTardia.id, reason: "tarde" });
-  check("Cancelación tardía: Ana no recupera los créditos", tardia.ok && (await saldo(ana)) === saldoAntesTardia && (await consumido(filaTardia.id)).includes("consumed"), { antes: saldoAntesTardia, despues: await saldo(ana), mov: await consumido(filaTardia.id) });
-  check("Cancelación tardía: el asesor no cobra (se queda Inteira)", !(await ganancia(filaTardia.id)));
+  check("Cancelación tardía del cliente: se le cargan $100 y recupera 250", tardia.ok && (await saldo(ana)) === saldoAntesTardia + 250, { antes: saldoAntesTardia, despues: await saldo(ana), mov: await consumido(filaTardia.id) });
+  const gTardia = await ganancia(filaTardia.id);
+  check("Cancelación tardía del cliente: los $100 van íntegros al asesor", gTardia && Number(gTardia.netAmount) === 100 && Number(gTardia.commissionAmount) === 0, gTardia);
+  const loteAna = (await lotesReintegro(ana))[0];
+  check("Cancelación tardía del cliente: el reintegro vence a los 15 días", loteAna && Number(loteAna.remaining) === 250 && Number(loteAna.horas) >= 15 * 24 - 2, loteAna);
 
   // Cancelación dentro de las 4 h de gracia después de agendar: reembolso aunque falte poco
   const gracia = await cita(ana, proId, fechaLocal(7, 1));
@@ -426,6 +456,20 @@ async function main() {
   await llamar(uPro).appointment.cancelAppointment({ appointmentId: filaDelAsesor.id, reason: "imprevisto" });
   check("El asesor cancela: Beto recupera sus 350", delAsesor.ok && (await saldo(beto)) === saldoAntesAsesorCancela + 350, { antes: saldoAntesAsesorCancela, despues: await saldo(beto) });
 
+  // El asesor cancela con menos de 4 h: debe aceptar el cargo de $100
+  const delAsesorTarde = await cita(beto, proId, fechaLocal(7, 3));
+  const [filaAsesorTarde] = await q("SELECT * FROM appointments WHERE userId = ? AND appointmentDate = ?", [beto.id, fechaLocal(7, 3)]);
+  await q("UPDATE appointments SET appointmentDate = DATE_ADD(UTC_TIMESTAMP(), INTERVAL 95 MINUTE) WHERE id = ?", [filaAsesorTarde.id]);
+  const sinAceptar = await espera(() => llamar(uPro).appointment.cancelAppointment({ appointmentId: filaAsesorTarde.id }));
+  check("Asesor cancela tarde: sin aceptar el cargo NO se cancela", delAsesorTarde.ok && !sinAceptar.ok && (await estado(filaAsesorTarde.id)) === "scheduled", (sinAceptar as any).e?.message);
+  const walletAntesTarde = await walletDe(proId);
+  const saldoBetoAntesTarde = await saldo(beto);
+  const aceptando = await espera(() => llamar(uPro).appointment.cancelAppointment({ appointmentId: filaAsesorTarde.id, acceptPenalty: true }));
+  check("Asesor cancela tarde: aceptando, se cancela y paga $100", aceptando.ok && (await estado(filaAsesorTarde.id)) === "canceled" && (await walletDe(proId)) === walletAntesTarde - 100, { antes: walletAntesTarde, despues: await walletDe(proId), e: (aceptando as any).e?.message });
+  check("Asesor cancela tarde: Beto recupera el 100% (350)", (await saldo(beto)) === saldoBetoAntesTarde + 350, { antes: saldoBetoAntesTarde, despues: await saldo(beto) });
+  const repetida = await espera(() => llamar(uPro).appointment.cancelAppointment({ appointmentId: filaAsesorTarde.id, acceptPenalty: true }));
+  check("Asesor cancela tarde: repetir no cobra dos veces", !repetida.ok && (await walletDe(proId)) === walletAntesTarde - 100, await walletDe(proId));
+
   const ajena = await espera(() => llamar(beto).appointment.cancelAppointment({ appointmentId: realizada.id }));
   check("Nadie puede cancelar la cita de otro", !ajena.ok);
 
@@ -439,15 +483,87 @@ async function main() {
   await runAttendanceCron();
   check("Entró y el asesor no llegó: se cancela y se le devuelve todo", (await estado(entraSola.id)) === "canceled" && (await saldo(ana)) === saldoAntesSola + 350, { estado: await estado(entraSola.id), antes: saldoAntesSola, despues: await saldo(ana) });
 
-  // Cita en revisión: el cliente deja reseña → se completa y se paga una sola vez
+  // El cliente sale de la llamada y deja reseña → se completa y se paga una sola vez
   const conResena = await citaPasada(beto, 8, 1);
-  await runAttendanceCron(); // sin presencia → revisión
+  await presencia(conResena, "professional", 0, 50);
+  await presencia(conResena, "user", 1, 48);
+  await llamar(beto).appointment.markAppointmentPendingReview({ appointmentId: conResena.id });
+  await runAttendanceCron(); // ambos presentes → realizada, queda esperando la reseña
+  check("Reseña: tras la sesión queda esperando la reseña, aún sin pagar", (await estado(conResena.id)) === "pending_review" && (await resultado(conResena.id)) === "held" && !(await ganancia(conResena.id)), { estado: await estado(conResena.id), r: await resultado(conResena.id) });
   await llamar(beto).appointment.submitReview({ appointmentId: conResena.id, rating: 5, comment: "Muy bien" });
   check("Reseña: la cita queda completada y el asesor cobra", (await estado(conResena.id)) === "completed" && !!(await ganancia(conResena.id)), await estado(conResena.id));
   await q("UPDATE appointments SET updatedAt = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 9 HOUR) WHERE id = ?", [conResena.id]);
   await runAttendanceCron();
   const pagosResena = (await q("SELECT COUNT(*) AS n FROM professionalEarnings WHERE appointmentId = ?", [conResena.id]))[0];
   check("Reseña: no se paga dos veces", Number(pagosResena.n) === 1, pagosResena.n);
+
+  // ── Dudas de plataforma: nunca se penaliza en automático ──────────────────
+  await pagar(ana, "individual_premium", 1500, `cs_test_ana6_${marca}`);
+  await pagar(beto, "individual_premium", 1500, `cs_test_beto6_${marca}`);
+
+  // Los dos pulsaron "Entrar" en la app pero Daily no registró a nadie.
+  const clics = await citaPasada(ana, 8, 2);
+  await q("UPDATE appointments SET userJoinedAt = appointmentDate, professionalJoinedAt = appointmentDate WHERE id = ?", [clics.id]);
+  // Daily no responde al preguntar por la sala.
+  const sinDaily = await citaPasada(beto, 8, 3);
+  const walletAntesDudas = await walletDe(proId);
+  const saldosAntesDudas = [await saldo(ana), await saldo(beto)];
+  await runAttendanceCron(); // evalúa "clics" con Daily arriba
+  check("Pulsaron Entrar sin quedar en la sala: va a revisión, no a penalización", (await resultado(clics.id)) === "needs_review" && (await cargos(clics.id)).length === 0, await resultado(clics.id));
+  // "sinDaily" se evaluó con Daily arriba → ambos ausentes; se prepara otra con Daily caído
+  const sinDaily2 = await citaPasada(beto, 8, 4);
+  dailyCaido = true;
+  await runAttendanceCron();
+  dailyCaido = false;
+  check("Daily caído al verificar: va a revisión, sin cargos ni pagos", (await resultado(sinDaily2.id)) === "needs_review" && (await cargos(sinDaily2.id)).length === 0 && !(await ganancia(sinDaily2.id)), await resultado(sinDaily2.id));
+  check("Daily arriba y sala vacía: ambos ausentes", (await resultado(sinDaily.id)) === "both_absent", await resultado(sinDaily.id));
+  const saldoBetoAntesFalla = await saldo(beto);
+  await llamar(admin).admin.resolveAttendanceReview({ appointmentId: sinDaily2.id, decision: "refund", note: "caída de la plataforma" });
+  check("Admin: falla de plataforma → reembolso completo y sin cargos", (await estado(sinDaily2.id)) === "canceled" && (await saldo(beto)) === saldoBetoAntesFalla + 350 && (await cargos(sinDaily2.id)).length === 0, { estado: await estado(sinDaily2.id), antes: saldoBetoAntesFalla, despues: await saldo(beto) });
+  await llamar(admin).admin.resolveAttendanceReview({ appointmentId: clics.id, decision: "both_absent" });
+  check("Admin resuelve 'ambos ausentes': mismas penalizaciones que la regla", (await estado(clics.id)) === "no-show" && Number((await ganancia(clics.id))?.commissionAmount) === 350 && Number((await cargos(clics.id))[0]?.amount) === 100, await estado(clics.id));
+  void walletAntesDudas; void saldosAntesDudas;
+
+  // ── Saldo insuficiente: el faltante queda pendiente y se cobra después ────
+  const uNuevo = await nuevoUsuario("Nora", "professional");
+  const noraId = await nuevoAsesor(uNuevo, "basic", "online");
+  for (let d = 0; d < 7; d++) await llamar(uNuevo).professional.setAvailability({ dayOfWeek: d, startTime: "07:00", endTime: "21:00" });
+  const citaCon = async (u: any, profesional: number, dias: number, hora: number) => {
+    const r = await cita(u, profesional, fechaLocal(dias, hora));
+    if (!r.ok) throw new Error("no se pudo apartar: " + (r as any).e?.message);
+    const [fila] = await q("SELECT * FROM appointments WHERE userId = ? AND professionalId = ? AND appointmentDate = ?", [u.id, profesional, fechaLocal(dias, hora)]);
+    await q("UPDATE appointments SET appointmentDate = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 4 HOUR) - INTERVAL ? SECOND WHERE id = ?", [fila.id % 50, fila.id]);
+    return (await q("SELECT * FROM appointments WHERE id = ?", [fila.id]))[0];
+  };
+  const noraFalta = await citaCon(ana, noraId, 10, 0);
+  await presencia(noraFalta, "user", 0, 15);
+  await runAttendanceCron();
+  const cargoNora = (await cargos(noraFalta.id))[0];
+  check("Saldo insuficiente: wallet en 0, los $100 quedan como pago pendiente", cargoNora && cargoNora.status === "pending" && Number(cargoNora.collectedAmount) === 0 && (await walletDe(noraId)) === 0, cargoNora);
+  const noraCumple = await citaCon(beto, noraId, 10, 1);
+  await presencia(noraCumple, "professional", 0, 55);
+  await presencia(noraCumple, "user", 1, 50);
+  await runAttendanceCron();
+  const cargoNora2 = (await cargos(noraFalta.id))[0];
+  check("Saldo insuficiente: con su siguiente ganancia (245) se cobra el pendiente y le quedan 145", cargoNora2.status === "collected" && Number(cargoNora2.collectedAmount) === 100 && (await walletDe(noraId)) === 145, { cargo: cargoNora2, wallet: await walletDe(noraId) });
+
+  // ── Reportes manuales: se verifican contra la sala, no de palabra ─────────
+  const reportada = await citaCon(ana, noraId, 10, 2);
+  await q("UPDATE appointments SET appointmentDate = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 5 MINUTE) WHERE id = ?", [reportada.id]);
+  const muyPronto = await espera(() => llamar(uNuevo).appointment.markNoShow({ appointmentId: reportada.id }));
+  check("Reporte del asesor antes de los 10 min: se rechaza", !muyPronto.ok);
+  await q("UPDATE appointments SET appointmentDate = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 12 MINUTE) WHERE id = ?", [reportada.id]);
+  const [reportadaMovida] = await q("SELECT * FROM appointments WHERE id = ?", [reportada.id]);
+  await presencia(reportadaMovida, "user", 0, 11);
+  const walletNoraAntes = await walletDe(noraId);
+  const falso = await espera(() => llamar(uNuevo).appointment.markNoShow({ appointmentId: reportada.id }));
+  check(
+    "El asesor reporta 'el cliente no llegó' pero quien faltó fue él: se le cobra a él",
+    falso.ok && (falso.v as any).outcome === "professional_absent" && (await estado(reportada.id)) === "canceled" && (await walletDe(noraId)) === walletNoraAntes - 100,
+    { r: falso.ok ? falso.v : (falso as any).e?.message, wallet: await walletDe(noraId) }
+  );
+  const terminarSinPrueba = await espera(() => llamar(uNuevo).appointment.completeAppointment({ appointmentId: noraFalta.id }));
+  check("El asesor no puede dar por terminada una cita sin asistencia comprobada", !terminarSinPrueba.ok);
 
   // Plan: precio de miembro y acceso
   const carla = await nuevoUsuario("Carla", "user");

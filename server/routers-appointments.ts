@@ -19,7 +19,14 @@ import {
   sendAppointmentCancelledToProfessional,
   sendProfessionalAppointmentConfirmation,
 } from "./email";
-import { reserveCredits, confirmCredits, refundCredits, getUserCreditBalance } from "./credits";
+import { reserveCredits, confirmCredits, refundCredits, refundCreditsWithExpiry, getUserCreditBalance } from "./credits";
+import {
+  GRACE_MINUTES,
+  LATE_CANCEL_HOURS,
+  PROFESSIONAL_PENALTY_MXN,
+  CLIENT_LATE_CANCEL_FEE_MXN,
+  REFUND_CREDIT_DAYS,
+} from "@shared/policies";
 import { createNotification } from "./notifications";
 import { chargeProfessionalPenalty } from "./professionalWallet";
 
@@ -753,202 +760,280 @@ export const appointmentRouter = router({
       };
     }),
 
-  // Cancel appointment
+  /**
+   * Cancelar una cita.
+   *
+   *  · Cliente, con 4 h o más de anticipación (o dentro de las 4 h siguientes
+   *    a haber agendado): reembolso completo.
+   *  · Cliente, con menos de 4 h: cargo de $100 que recibe el asesor; el resto
+   *    se reintegra en créditos con vigencia de 15 días.
+   *  · Asesor, con 4 h o más: sin cargo, reembolso completo al cliente.
+   *  · Asesor, con menos de 4 h: debe aceptar el cargo de $100 (o tomar la
+   *    llamada). El cliente recibe el 100% en créditos con vigencia de 15 días.
+   *  · Admin: reembolso completo, sin cargos.
+   */
   cancelAppointment: protectedProcedure
     .input(
       z.object({
         appointmentId: z.number(),
         reason: z.string().max(500).optional(),
+        /** El asesor confirma que acepta el cargo por cancelar con menos de 4 h. */
+        acceptPenalty: z.boolean().optional(),
       })
     )
     .mutation(async ({ ctx, input }) => {
-      const appointment = await db.getAppointmentById(input.appointmentId);
+      const appointment: any = await db.getAppointmentById(input.appointmentId);
       if (!appointment) {
-        throw new TRPCError({
-          code: "NOT_FOUND",
-          message: "Appointment not found",
-        });
+        throw new TRPCError({ code: "NOT_FOUND", message: "Cita no encontrada" });
       }
 
-      // Check authorization (user)
-      if (
-        ctx.user.role === "user" &&
-        Number(appointment.userId) !== Number(ctx.user.id)
-      ) {
-        throw new TRPCError({
-          code: "FORBIDDEN",
-          message: "Not authorized to cancel this appointment",
-        });
+      // Quién cancela se decide por su relación con la cita, no por su rol:
+      // un asesor también puede ser cliente de otra persona.
+      const myProfessional = await db.getProfessionalByUserId(ctx.user.id);
+      const isClient = Number(appointment.userId) === Number(ctx.user.id);
+      const isProfessional =
+        !!myProfessional && Number(appointment.professionalId) === Number(myProfessional.id);
+      const isAdmin = ctx.user.role === "admin";
+      if (!isClient && !isProfessional && !isAdmin) {
+        throw new TRPCError({ code: "FORBIDDEN", message: "No puedes cancelar esta cita" });
       }
+      const canceledByRole: "user" | "professional" | "admin" =
+        isClient ? "user" : isProfessional ? "professional" : "admin";
 
-      // Fix 1: guard — no cancelar citas en estado terminal
       if (["canceled", "completed", "no-show"].includes(appointment.status)) {
         throw new TRPCError({ code: "BAD_REQUEST", message: "Esta cita no puede ser cancelada" });
       }
 
-      // ── Política de cancelación ───────────────────────────────────────────
       const now = new Date();
-      const createdAt = new Date(appointment.createdAt);
-      const hoursSinceBooked = (now.getTime() - createdAt.getTime()) / (1000 * 60 * 60);
       const appointmentTime = new Date(appointment.appointmentDate);
-      const hoursUntil = (appointmentTime.getTime() - now.getTime()) / (1000 * 60 * 60);
+      const hoursSinceBooked = (now.getTime() - new Date(appointment.createdAt).getTime()) / 3_600_000;
+      const hoursUntil = (appointmentTime.getTime() - now.getTime()) / 3_600_000;
 
-      console.log("[Cancel] hoursUntil:", hoursUntil, "hoursSinceBooked:", hoursSinceBooked);
-
-      const canceledByRole =
-        ctx.user.role === "professional" ? "professional" :
-        ctx.user.role === "admin"
-          ? (Number(appointment.userId) === Number(ctx.user.id) ? "user" : "admin")
-          : "user";
-
-      // Verificar que el profesional es dueño de esta cita
-      let userProfessional: Awaited<ReturnType<typeof db.getProfessionalByUserId>> = null;
-      if (canceledByRole === "professional") {
-        userProfessional = await db.getProfessionalByUserId(ctx.user.id);
-        if (!userProfessional || Number(appointment.professionalId) !== Number(userProfessional.id)) {
-          throw new TRPCError({ code: "FORBIDDEN", message: "Not authorized to cancel this appointment" });
-        }
-      }
-      // Admins pueden cancelar cualquier cita sin validación adicional
-
-      let penaltyAmount = 0;
-      let penaltyType: "none" | "partial" | "late" | "credits_lost" = "none";
-
-      if (canceledByRole === "professional") {
-        // Profesional cancela: siempre devolver los créditos reservados al cliente
-        // Fix 4: solo actuar sobre créditos si el status es "scheduled" (pending_review ya los tiene confirmados)
-        if (appointment.status === "scheduled") {
-          await refundCredits(appointment.userId, input.appointmentId).catch((err: any) => console.error("[Credits] refundCredits error (professional cancel):", err?.message));
-        }
-        // Multa en pesos según tier y anticipación (se descuenta del professionalWallet)
-        const isPro = (userProfessional as any)?.tier === "pro";
-        if (hoursUntil > 12) {
-          penaltyAmount = 0;
-          penaltyType = "none";
-        } else if (hoursUntil > 5) {
-          // Entre 5 y 12 horas: básico paga $70, pro sin penalización
-          penaltyAmount = isPro ? 0 : 70;
-          penaltyType = isPro ? "none" : "partial";
-        } else {
-          // 5 horas o menos: básico $150, pro $250
-          penaltyAmount = isPro ? 250 : 150;
-          penaltyType = "late";
-        }
-      } else if (canceledByRole === "admin") {
-        // Fix 3: admin cancela cita de tercero — siempre reembolsar créditos al usuario
-        if (appointment.status === "scheduled") {
-          await refundCredits(appointment.userId, input.appointmentId).catch((err: any) => console.error("[Credits] refundCredits error (admin cancel):", err?.message));
-        }
-        penaltyAmount = 0;
-        penaltyType = "none";
-      } else {
-        // Cliente cancela:
-        // Reembolso si canceló dentro de las primeras 4h desde que agendó,
-        // O si cancela con más de 4h de anticipación a la cita.
-        if (hoursSinceBooked <= 4 || hoursUntil >= 4) {
-          if (appointment.status === "scheduled") {
-            await refundCredits(appointment.userId, input.appointmentId).catch((err: any) => console.error("[Credits] refundCredits error (user cancel):", err?.message));
-          }
-          penaltyAmount = 0;
-          penaltyType = "none";
-        } else {
-          // Fuera de ventana de gracia y menos de 4h para la cita: créditos perdidos
-          if (appointment.status === "scheduled") {
-            await confirmCredits(input.appointmentId).catch((err: any) => console.error("[Credits] confirmCredits error (user cancel late):", err?.message));
-          }
-          penaltyAmount = 0;
-          penaltyType = "credits_lost";
-        }
-      }
-
-      // Update appointment status
-      const db_instance = await db.getDb();
-      if (!db_instance) {
-        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
-      }
-
-      const client = (db_instance as any).$client;
-      await new Promise<void>((resolve, reject) => {
-        client.execute(
-          `UPDATE appointments
-           SET status = 'canceled', canceledAt = NOW(), canceledBy = ?,
-               cancellationReason = ?, penaltyAmount = ?, penaltyType = ?, updatedAt = NOW()
-           WHERE id = ?`,
-          [canceledByRole, input.reason ?? null, penaltyAmount, penaltyType, input.appointmentId],
-          (err: any) => { if (err) reject(err); else resolve(); }
-        );
-      });
-
-      // Registrar penalización del profesional si aplica (descuento en pesos del wallet)
-      if (canceledByRole === "professional" && penaltyAmount > 0) {
-        await chargeProfessionalPenalty(appointment.professionalId, penaltyAmount).catch(() => {});
-        await new Promise<void>((resolve) => {
-          client.execute(
-            "INSERT INTO professionalPenalties (professionalId, appointmentId, amount, penaltyType, reason) VALUES (?, ?, ?, ?, ?)",
-            [appointment.professionalId, input.appointmentId, penaltyAmount, penaltyType,
-             `Cancelación con ${Math.round(hoursUntil)}h de anticipación`],
-            (err: any) => { if (err) console.error("[cancel] penalty insert:", err?.message); resolve(); }
-          );
+      // Una vez que empezó, la cita se resuelve por asistencia, no cancelando.
+      if (canceledByRole !== "admin" && (hoursUntil <= 0 || appointment.status !== "scheduled")) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "La sesión ya comenzó y no se puede cancelar. Si hubo un problema, contáctanos.",
         });
       }
 
-      // Send cancellation emails
+      const isLate = hoursUntil < LATE_CANCEL_HOURS;
+      const professionalLate = canceledByRole === "professional" && isLate;
+      // El cliente conserva la gracia de las 4 h siguientes a haber agendado.
+      const clientLate = canceledByRole === "user" && isLate && hoursSinceBooked > 4;
+
+      if (professionalLate && !input.acceptPenalty) {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message: `Cancelar esta cita faltando menos de ${LATE_CANCEL_HOURS} horas genera un cargo de $${PROFESSIONAL_PENALTY_MXN} MXN. ¿Aceptas el cargo y cancelas, o prefieres tomar la llamada?`,
+        });
+      }
+
+      const penaltyAmount = professionalLate ? PROFESSIONAL_PENALTY_MXN : clientLate ? CLIENT_LATE_CANCEL_FEE_MXN : 0;
+      const penaltyType = professionalLate ? "late" : clientLate ? "late_fee" : "none";
+
+      const db_instance = await db.getDb();
+      if (!db_instance) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
+      const client = (db_instance as any).$client;
+
+      // Primero se toma la cita: si dos cancelaciones llegan a la vez (doble
+      // clic, o el cron cerrándola), solo una mueve dinero.
+      const taken = await new Promise<number>((resolve, reject) => {
+        client.execute(
+          `UPDATE appointments
+              SET status = 'canceled', canceledAt = NOW(), canceledBy = ?,
+                  cancellationReason = ?, penaltyAmount = ?, penaltyType = ?, updatedAt = NOW()
+            WHERE id = ? AND status IN ('scheduled', 'in_progress', 'pending_review')`,
+          [canceledByRole, input.reason ?? null, penaltyAmount, penaltyType, input.appointmentId],
+          (err: any, r: any) => (err ? reject(err) : resolve(Number(r?.affectedRows ?? 0)))
+        );
+      });
+      if (taken === 0) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Esta cita no puede ser cancelada" });
+      }
+
+      const sessionCost = (await getAppointmentCreditCost(input.appointmentId)) || 350;
+      let refunded = sessionCost;
+      let refundExpiresAt: Date | null = null;
+      let clientCharged = 0;
+      let professionalCredited = 0;
+      let penalty: { charged: number; pending: number } | null = null;
+
+      if (professionalLate) {
+        const r = await refundCreditsWithExpiry(appointment.userId, input.appointmentId, {
+          days: REFUND_CREDIT_DAYS,
+          note: "el profesional canceló",
+        });
+        refunded = r.refunded;
+        refundExpiresAt = r.expiresAt;
+        penalty = await chargeProfessionalPenalty(appointment.professionalId, PROFESSIONAL_PENALTY_MXN, {
+          appointmentId: input.appointmentId,
+          penaltyType: "late_cancel",
+          reason: `Cancelación con menos de ${LATE_CANCEL_HOURS} h de anticipación`,
+        });
+      } else if (clientLate) {
+        const r = await refundCreditsWithExpiry(appointment.userId, input.appointmentId, {
+          days: REFUND_CREDIT_DAYS,
+          charge: CLIENT_LATE_CANCEL_FEE_MXN,
+          note: "cancelación con menos de 4 h",
+          chargeNote: `Cargo de $${CLIENT_LATE_CANCEL_FEE_MXN} por cancelar con menos de ${LATE_CANCEL_HOURS} h`,
+        });
+        refunded = r.refunded;
+        refundExpiresAt = r.expiresAt;
+        clientCharged = r.charged;
+        if (clientCharged > 0) {
+          // El cargo del cliente compensa al asesor por el horario perdido.
+          const { recordSpecialEarning } = await import("./professionalWallet");
+          const e = await recordSpecialEarning(
+            appointment.professionalId, input.appointmentId, "fixed_to_professional", clientCharged
+          );
+          professionalCredited = e.inserted ? e.netAmount : 0;
+        }
+      } else {
+        refunded = await refundCredits(appointment.userId, input.appointmentId);
+      }
+
+      if (appointment.videoCallId) {
+        const { deleteVideoCallRoom } = await import("./videocall");
+        deleteVideoCallRoom(appointment.videoCallId).catch(() => {});
+      }
+
+      // ── Avisos ────────────────────────────────────────────────────────────
       const canceledUser = await db.getUserById(appointment.userId);
       const canceledProfessional = await db.getProfessionalById(appointment.professionalId);
       const canceledProfUser = canceledProfessional
         ? await db.getUserById(canceledProfessional.userId)
         : null;
+      const tz = appointment.timezoneOffset ?? -360;
+      const policyBase = (who: "user" | "professional") => ({
+        to: (who === "user" ? canceledUser?.email : canceledProfUser?.email) ?? "",
+        name: (who === "user" ? canceledUser?.name : canceledProfUser?.name) ?? (who === "user" ? "Usuario" : "Especialista"),
+        appointmentId: input.appointmentId,
+        userId: who === "user" ? appointment.userId : (canceledProfessional?.userId ?? 0),
+        appointmentDate: appointmentTime,
+        timezoneOffsetMinutes: tz,
+      });
+      const fecha = new Date(appointmentTime.getTime() + tz * 60000)
+        .toLocaleDateString("es-MX", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+      const policyEmails = await import("./email");
 
-      const hasRefund = canceledByRole === "professional" || hoursUntil >= 4;
-      const sessionCost = await getAppointmentCreditCost(input.appointmentId) || 350;
-
-      if (canceledUser?.email) {
-        sendAppointmentCancellation({
-          userEmail: canceledUser.email,
-          userName: canceledUser.name ?? "Usuario",
-          professionalName: canceledProfUser?.name ?? "Especialista",
-          appointmentDate: new Date(appointment.appointmentDate),
-          canceledBy: canceledByRole === "user" ? "el usuario" : "el profesional",
-          hasRefund,
-          credits: sessionCost,
-          timezoneOffsetMinutes: appointment.timezoneOffset ?? -360,
-        }).catch(() => {});
-      }
-
-      if (canceledProfUser?.email) {
-        sendAppointmentCancelledToProfessional({
-          professionalEmail: canceledProfUser.email,
-          professionalName: canceledProfUser.name ?? "Especialista",
-          patientName: canceledUser?.name ?? "Usuario",
-          appointmentDate: new Date(appointment.appointmentDate),
-          canceledBy: canceledByRole as "user" | "professional" | "admin",
-          timezoneOffsetMinutes: appointment.timezoneOffset ?? -360,
-        }).catch(() => {});
-      }
-
-      // In-app notifications
-      if (canceledByRole === "professional" || canceledByRole === "admin") {
+      if (professionalLate) {
+        if (canceledUser?.email) {
+          policyEmails.sendProfessionalLateCancelToClient({
+            ...policyBase("user"), professionalName: canceledProfUser?.name ?? "Tu especialista",
+            refunded, expiresAt: refundExpiresAt,
+          }).catch(() => {});
+        }
+        if (canceledProfUser?.email) {
+          policyEmails.sendProfessionalLateCancelToProfessional({
+            ...policyBase("professional"), clientName: canceledUser?.name ?? "tu cliente",
+            charged: penalty?.charged ?? 0, pending: penalty?.pending ?? 0,
+          }).catch(() => {});
+          if ((penalty?.pending ?? 0) > 0) {
+            policyEmails.sendPendingChargeNotice({
+              ...policyBase("professional"), pending: penalty!.pending, reason: "cancelación con menos de 4 horas",
+            }).catch(() => {});
+          }
+        }
         createNotification({
           userId: appointment.userId,
           type: "appointment_cancelled",
           title: "❌ Cita cancelada",
-          message: `Tu cita del ${new Date(appointment.appointmentDate).toLocaleDateString("es-MX", { weekday: "long", day: "numeric", month: "long" })} fue cancelada por el especialista`,
-          link: "/citas",
+          message: `${canceledProfUser?.name ?? "Tu especialista"} canceló tu cita del ${fecha}. Reintegramos ${refunded} créditos a tu cuenta; puedes usarlos durante ${REFUND_CREDIT_DAYS} días.`,
+          link: "/wallet",
           audience: "all",
         }).catch(() => {});
-      }
-      if (canceledProfessional && (canceledByRole === "user" || canceledByRole === "admin")) {
+        if (canceledProfessional) {
+          createNotification({
+            userId: canceledProfessional.userId,
+            type: "warning",
+            title: "Cargo por cancelación",
+            message: `Cancelaste una cita faltando menos de ${LATE_CANCEL_HOURS} horas. Se descontaron $${PROFESSIONAL_PENALTY_MXN} MXN de tu wallet.${(penalty?.pending ?? 0) > 0 ? ` Quedó un pago pendiente de $${penalty!.pending} MXN.` : ""}`,
+            link: "/panel-profesional#ganancias",
+            audience: "professional",
+          }).catch(() => {});
+        }
+      } else if (clientLate) {
+        if (canceledUser?.email) {
+          policyEmails.sendClientLateCancelToClient({
+            ...policyBase("user"), charged: clientCharged, refunded, expiresAt: refundExpiresAt,
+          }).catch(() => {});
+        }
+        if (canceledProfUser?.email) {
+          policyEmails.sendClientLateCancelToProfessional({
+            ...policyBase("professional"), clientName: canceledUser?.name ?? "Tu cliente", credited: professionalCredited,
+          }).catch(() => {});
+        }
         createNotification({
-          userId: canceledProfessional.userId,
+          userId: appointment.userId,
           type: "appointment_cancelled",
-          title: "❌ Cita cancelada",
-          message: `${canceledUser?.name ?? "El usuario"} canceló su cita del ${new Date(appointment.appointmentDate).toLocaleDateString("es-MX", { weekday: "long", day: "numeric", month: "long" })}`,
-          link: "/panel-profesional",
+          title: "Cita cancelada con cargo",
+          message: `Por cancelar faltando menos de ${LATE_CANCEL_HOURS} horas, se descontaron $${clientCharged} MXN y reintegramos ${refunded} créditos. Puedes usarlos durante ${REFUND_CREDIT_DAYS} días.`,
+          link: "/wallet",
           audience: "all",
         }).catch(() => {});
+        if (canceledProfessional) {
+          createNotification({
+            userId: canceledProfessional.userId,
+            type: "appointment_cancelled",
+            title: "❌ Cita cancelada",
+            message: `${canceledUser?.name ?? "El usuario"} canceló la cita del ${fecha}, faltando menos de ${LATE_CANCEL_HOURS} horas. La cancelación quedó registrada en tu historial.${professionalCredited > 0 ? ` Es por eso que reintegramos $${professionalCredited} MXN a tu wallet.` : ""}`,
+            link: "/panel-profesional",
+            audience: "all",
+          }).catch(() => {});
+        }
+      } else {
+        if (canceledUser?.email) {
+          sendAppointmentCancellation({
+            userEmail: canceledUser.email,
+            userName: canceledUser.name ?? "Usuario",
+            professionalName: canceledProfUser?.name ?? "Especialista",
+            appointmentDate: appointmentTime,
+            canceledBy: canceledByRole === "user" ? "el usuario" : canceledByRole === "admin" ? "el equipo de Inteira" : "el profesional",
+            hasRefund: true,
+            credits: refunded || sessionCost,
+            timezoneOffsetMinutes: tz,
+          }).catch(() => {});
+        }
+        if (canceledProfUser?.email) {
+          sendAppointmentCancelledToProfessional({
+            professionalEmail: canceledProfUser.email,
+            professionalName: canceledProfUser.name ?? "Especialista",
+            patientName: canceledUser?.name ?? "Usuario",
+            appointmentDate: appointmentTime,
+            canceledBy: canceledByRole,
+            timezoneOffsetMinutes: tz,
+          }).catch(() => {});
+        }
+        if (canceledByRole !== "user") {
+          createNotification({
+            userId: appointment.userId,
+            type: "appointment_cancelled",
+            title: "❌ Cita cancelada",
+            message: `Tu cita del ${fecha} fue cancelada por ${canceledByRole === "admin" ? "el equipo de Inteira" : "el especialista"}. Tus créditos volvieron a tu wallet.`,
+            link: "/citas",
+            audience: "all",
+          }).catch(() => {});
+        }
+        if (canceledProfessional && canceledByRole !== "professional") {
+          createNotification({
+            userId: canceledProfessional.userId,
+            type: "appointment_cancelled",
+            title: "❌ Cita cancelada",
+            message: `${canceledByRole === "admin" ? "El equipo de Inteira" : canceledUser?.name ?? "El usuario"} canceló la cita del ${fecha}`,
+            link: "/panel-profesional",
+            audience: "all",
+          }).catch(() => {});
+        }
       }
 
-      return { success: true };
+      return {
+        success: true,
+        refunded,
+        charged: clientCharged,
+        penalty: professionalLate ? { amount: PROFESSIONAL_PENALTY_MXN, ...(penalty ?? { charged: 0, pending: 0 }) } : null,
+        refundExpiresAt: refundExpiresAt ? refundExpiresAt.toISOString() : null,
+      };
     }),
 
   // Get appointment details
@@ -1040,19 +1125,33 @@ export const appointmentRouter = router({
         });
       }
 
+      // En online, la prueba es que ambos estuvieron en la sala (se verifica
+      // sola a los 10 minutos del inicio). Sin eso, "terminarla" a mano
+      // llevaba a pagarla aunque nadie se hubiera conectado.
+      if (
+        (appointment as any).modality !== "in_person" &&
+        !["both_present", "held"].includes((appointment as any).attendanceOutcome ?? "")
+      ) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: `Solo se puede dar por terminada una sesión a la que ambos se conectaron. La asistencia se verifica sola a los ${GRACE_MINUTES} minutos del inicio.`,
+        });
+      }
+
       const db_instance = await db.getDb();
       if (!db_instance) {
         throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
       }
 
       const client = (db_instance as any).$client;
-      await new Promise<void>((resolve, reject) => {
+      const cambio = await new Promise<number>((resolve, reject) => {
         client.execute(
-          "UPDATE appointments SET status = 'pending_review', updatedAt = NOW() WHERE id = ?",
+          "UPDATE appointments SET status = 'pending_review', updatedAt = NOW() WHERE id = ? AND status IN ('scheduled', 'in_progress')",
           [input.appointmentId],
-          (err: any) => { if (err) reject(err); else resolve(); }
+          (err: any, r: any) => { if (err) reject(err); else resolve(Number(r?.affectedRows ?? 0)); }
         );
       });
+      if (cambio === 0) return { success: true };
 
       // Notify user to leave a review
       createNotification({
@@ -1084,6 +1183,14 @@ export const appointmentRouter = router({
       }
       if (appointment.status !== "pending_review") {
         throw new TRPCError({ code: "BAD_REQUEST", message: "Esta cita no está pendiente de reseña" });
+      }
+      // Una cita sin asistencia clara la resuelve el equipo; una reseña no
+      // debe liberar el pago antes de eso.
+      if ((appointment as any).attendanceOutcome === "needs_review") {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "Estamos revisando la asistencia de esta sesión. Te avisaremos en cuanto quede resuelta.",
+        });
       }
 
       const dbInstance = await db.getDb();
@@ -1169,11 +1276,15 @@ export const appointmentRouter = router({
       // Mark appointment as completed
       await new Promise<void>((resolve, reject) => {
         client.execute(
-          "UPDATE appointments SET status = 'completed', updatedAt = NOW() WHERE id = ?",
+          "UPDATE appointments SET status = 'completed', updatedAt = NOW() WHERE id = ? AND status = 'pending_review'",
           [input.appointmentId],
           (err: any) => { if (err) reject(err); else resolve(); }
         );
       });
+      // Los créditos del cliente pasan de apartados a consumidos (si entró a
+      // la sala ya lo estaban; esto cubre el caso de que no).
+      await confirmCredits(input.appointmentId).catch((err: any) =>
+        console.error("[Credits] confirmCredits (reseña):", err?.message));
 
       return { success: true };
     }),
@@ -1488,139 +1599,99 @@ export const appointmentRouter = router({
       return { success: true };
     }),
 
-  // User reports that the professional never showed up → immediate refund.
-  // Only allowed once the session window has clearly passed and only if the
-  // professional never registered attendance.
+  /**
+   * El cliente reporta que el asesor no llegó. No se le cree a nadie de
+   * palabra: se corre la misma verificación de asistencia que hace el cron
+   * (presencia real en la sala) y se aplica la regla que corresponda.
+   */
   reportProfessionalNoShow: protectedProcedure
     .input(z.object({ appointmentId: z.number() }))
     .mutation(async ({ ctx, input }) => {
-      const appointment = await db.getAppointmentById(input.appointmentId);
+      const appointment: any = await db.getAppointmentById(input.appointmentId);
       if (!appointment) throw new TRPCError({ code: "NOT_FOUND", message: "Cita no encontrada" });
       if (Number(appointment.userId) !== Number(ctx.user.id)) {
         throw new TRPCError({ code: "FORBIDDEN", message: "No autorizado" });
       }
-      if (!["scheduled", "in_progress", "pending_review"].includes(appointment.status)) {
-        throw new TRPCError({ code: "BAD_REQUEST", message: "Esta cita ya fue cerrada. Contacta a soporte." });
-      }
-      if ((appointment as any).professionalJoinedAt) {
-        throw new TRPCError({
-          code: "BAD_REQUEST",
-          message: (appointment as any).modality === "in_person"
-            ? "Tu especialista ya registró tu llegada al consultorio. Si hubo un problema, contacta a soporte."
-            : "El profesional sí ingresó a la sesión. Si hubo un problema, contacta a soporte.",
-        });
-      }
-
-      // Wait until 15 minutes past the start time before allowing the report.
-      const startsAt = new Date((appointment as any).appointmentDate).getTime();
-      if (Date.now() < startsAt + 15 * 60 * 1000) {
-        throw new TRPCError({
-          code: "BAD_REQUEST",
-          message: "Espera al menos 15 minutos después de la hora de inicio antes de reportar.",
-        });
-      }
-
-      // En presencial no hay registro de la sala que confirme el reporte: la
-      // única prueba es el código, y que falte no dice quién faltó. Se manda
-      // a revisión (sin pago automático) en vez de reembolsar solo.
-      if ((appointment as any).modality === "in_person") {
-        const dbRev = await db.getDb();
-        if (!dbRev) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
-        await new Promise<void>((resolve, reject) => {
-          (dbRev as any).$client.execute(
-            `UPDATE appointments SET status = 'pending_review', updatedAt = NOW()
-              WHERE id = ? AND status IN ('scheduled', 'in_progress') AND checkedInAt IS NULL`,
-            [input.appointmentId],
-            (err: any) => (err ? reject(err) : resolve())
-          );
-        });
-        createNotification({
-          userId: ctx.user.id,
-          type: "info",
-          title: "Reporte recibido",
-          message: "Revisamos tu cita presencial y te avisamos. Si el especialista no se presentó, te devolvemos tus créditos.",
-          link: "/citas",
-          audience: "user",
-        }).catch(() => {});
-        return { success: true, refunded: 0, enRevision: true };
-      }
-
-      const dbInstance = await db.getDb();
-      if (!dbInstance) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
-
-      await new Promise<void>((resolve, reject) => {
-        (dbInstance as any).$client.execute(
-          `UPDATE appointments SET status = 'canceled', canceledBy = 'professional',
-                  canceledAt = NOW(), cancellationReason = 'El profesional no se presentó a la sesión',
-                  updatedAt = NOW()
-           WHERE id = ? AND status IN ('scheduled', 'in_progress', 'pending_review')`,
-          [input.appointmentId],
-          (err: any) => { if (err) reject(err); else resolve(); }
-        );
-      });
-
-      const refunded = await refundCredits(
-        appointment.userId, input.appointmentId, "el profesional no se presentó"
-      ).catch((err: any) => {
-        console.error("[Credits] refundCredits error (professional no-show report):", err?.message);
-        return 0;
-      });
-
-      createNotification({
-        userId: ctx.user.id,
-        type: "refund",
-        title: "💰 Créditos devueltos",
-        message: `Te devolvimos ${refunded} créditos porque el profesional no se presentó.`,
-        link: "/wallet",
-        audience: "user",
-      }).catch(() => {});
-
-      return { success: true, refunded };
+      return await verifyAttendanceNow(appointment, "client");
     }),
 
-  // Mark appointment as no-show (professional action)
+  /**
+   * El asesor reporta que el cliente no llegó. Igual que arriba: se verifica
+   * con la presencia real, no con el clic.
+   */
   markNoShow: protectedProcedure
     .input(z.object({ appointmentId: z.number() }))
     .mutation(async ({ ctx, input }) => {
-      const appointment = await db.getAppointmentById(input.appointmentId);
+      const appointment: any = await db.getAppointmentById(input.appointmentId);
       if (!appointment) {
         throw new TRPCError({ code: "NOT_FOUND", message: "Cita no encontrada" });
       }
-      if (ctx.user.role !== "professional") {
-        throw new TRPCError({ code: "FORBIDDEN", message: "Solo profesionales pueden marcar no-show" });
-      }
       const professional = await db.getProfessionalByUserId(ctx.user.id);
-      if (!professional || appointment.professionalId !== professional.id) {
+      if (!professional || Number(appointment.professionalId) !== Number(professional.id)) {
         throw new TRPCError({ code: "FORBIDDEN", message: "No autorizado" });
       }
-      if (appointment.status !== "scheduled") {
-        throw new TRPCError({ code: "BAD_REQUEST", message: "Solo citas agendadas pueden marcarse como no-show" });
-      }
-
-      const dbInstance = await db.getDb();
-      if (!dbInstance) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
-
-      const client = (dbInstance as any).$client;
-      await new Promise<void>((resolve, reject) => {
-        client.execute(
-          "UPDATE appointments SET status = 'no-show', updatedAt = NOW() WHERE id = ?",
-          [input.appointmentId],
-          (err: any) => { if (err) reject(err); else resolve(); }
-        );
-      });
-
-      // Confirm reserved credits (user no-showed → professional gets paid, credits consumed)
-      await confirmCredits(input.appointmentId).catch((err: any) => console.error("[Credits] confirmCredits error (no-show):", err?.message));
-
-      createNotification({
-        userId: appointment.userId,
-        type: "info",
-        title: "No asistencia registrada",
-        message: "El profesional registró que no asististe a tu cita. Contacta soporte si crees que es un error.",
-        link: "/citas",
-        audience: "user",
-      }).catch(() => {});
-
-      return { success: true };
+      return await verifyAttendanceNow(appointment, "professional");
     }),
 });
+
+const OUTCOME_MESSAGES: Record<string, string> = {
+  both_present: "Registramos que ambos se conectaron a la sesión. Si hubo un problema, contáctanos.",
+  professional_absent: "Confirmamos que el especialista no se conectó. Los créditos fueron reintegrados al cliente.",
+  user_absent: "Confirmamos que el cliente no se conectó. Se aplicó la política de no-show.",
+  both_absent: "No registramos la conexión de ninguno de los dos. Se aplicó la política de no-show.",
+  needs_review: "No pudimos confirmar la asistencia automáticamente. El equipo de Inteira revisará esta cita.",
+  retry: "Aún estamos confirmando la asistencia. Intenta de nuevo en un par de minutos.",
+};
+
+/**
+ * Verificación de asistencia a petición de una de las partes. En presencial no
+ * hay sala que consultar: sin código de llegada, la cita pasa a revisión.
+ */
+async function verifyAttendanceNow(appointment: any, reportedBy: "client" | "professional") {
+  if (!["scheduled", "in_progress", "pending_review"].includes(appointment.status)) {
+    throw new TRPCError({ code: "BAD_REQUEST", message: "Esta cita ya fue cerrada. Si hubo un problema, contáctanos." });
+  }
+  const startsAt = new Date(appointment.appointmentDate).getTime();
+  if (Date.now() < startsAt + GRACE_MINUTES * 60_000) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: `Espera ${GRACE_MINUTES} minutos después de la hora de inicio antes de reportar.`,
+    });
+  }
+
+  if (appointment.modality === "in_person") {
+    if (appointment.checkedInAt) {
+      throw new TRPCError({ code: "BAD_REQUEST", message: "La llegada al consultorio ya está registrada. Si hubo un problema, contáctanos." });
+    }
+    const dbRev = await db.getDb();
+    if (!dbRev) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
+    await new Promise<void>((resolve, reject) => {
+      (dbRev as any).$client.execute(
+        `UPDATE appointments SET status = 'pending_review', updatedAt = NOW()
+          WHERE id = ? AND status IN ('scheduled', 'in_progress') AND checkedInAt IS NULL`,
+        [appointment.id],
+        (err: any) => (err ? reject(err) : resolve())
+      );
+    });
+    createNotification({
+      userId: reportedBy === "client" ? appointment.userId : (await db.getProfessionalById(appointment.professionalId))?.userId ?? appointment.userId,
+      type: "info",
+      title: "Reporte recibido",
+      message: "Revisamos tu cita presencial y te avisamos del resultado.",
+      link: reportedBy === "client" ? "/citas" : "/panel-profesional",
+      audience: reportedBy === "client" ? "user" : "professional",
+    }).catch(() => {});
+    return { success: true, outcome: "needs_review", message: OUTCOME_MESSAGES.needs_review, enRevision: true };
+  }
+
+  const { loadSettlementRow, evaluateGrace } = await import("./attendanceSettlement");
+  const row = await loadSettlementRow(appointment.id);
+  if (!row) throw new TRPCError({ code: "NOT_FOUND", message: "Cita no encontrada" });
+  const outcome = (await evaluateGrace(row)) ?? row.attendanceOutcome ?? "needs_review";
+  return {
+    success: true,
+    outcome,
+    message: OUTCOME_MESSAGES[outcome] ?? OUTCOME_MESSAGES.needs_review,
+    enRevision: outcome === "needs_review",
+  };
+}

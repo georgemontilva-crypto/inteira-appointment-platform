@@ -440,6 +440,96 @@ export async function refundCredits(
 }
 
 /**
+ * Reintegro con vigencia propia (reglas de no-show y cancelación tardía).
+ *
+ * A diferencia de refundCredits, que solo suelta la reserva en el lote
+ * original, aquí los créditos de la cita salen del lote original y lo que se
+ * reintegra entra en un lote NUEVO que vence a los `days` días. Si `charge`
+ * es mayor que cero, esa parte no se reintegra (cargo por cancelar tarde).
+ *
+ * Idempotente: cada movimiento de la cita se voltea a 'refunded' con un
+ * UPDATE condicionado; una segunda llamada no encuentra nada que reintegrar.
+ */
+export async function refundCreditsWithExpiry(
+  userId: number,
+  appointmentId: number,
+  opts: { days: number; charge?: number; note?: string; chargeNote?: string }
+): Promise<{ total: number; refunded: number; charged: number; expiresAt: Date | null }> {
+  const nothing = { total: 0, refunded: 0, charged: 0, expiresAt: null };
+  const db = await getDb();
+  if (!db) return nothing;
+  const client = (db as any).$client;
+
+  const exec = (sql: string, params: any[] = []) =>
+    new Promise<any>((resolve, reject) => {
+      client.execute(sql, params, (err: any, results: any) => {
+        if (err) reject(err); else resolve(results);
+      });
+    });
+
+  const txs: any[] = await exec(
+    `SELECT * FROM creditTransactions
+     WHERE reason IN ('reserved', 'consumed') AND appointmentId = ?`,
+    [appointmentId]
+  ).then((r: any) => (Array.isArray(r) ? r : []));
+  if (txs.length === 0) return nothing;
+
+  let total = 0;
+  for (const tx of txs) {
+    const amount = Math.abs(tx.delta);
+    const result = await exec(
+      `UPDATE creditTransactions SET reason = 'refunded' WHERE id = ? AND reason = ?`,
+      [tx.id, tx.reason]
+    );
+    if ((result as any)?.affectedRows === 0) continue;
+    if (tx.reason === "reserved") {
+      // Solo estaban apartados: ahora salen del lote original.
+      await exec(
+        `UPDATE creditBatches
+            SET remaining = GREATEST(0, remaining - ?), reservedAmount = GREATEST(0, reservedAmount - ?)
+          WHERE id = ?`,
+        [amount, amount, tx.batchId]
+      );
+    }
+    total += amount;
+  }
+  if (total === 0) return nothing;
+
+  const charged = Math.min(Math.max(0, Math.round(opts.charge ?? 0)), total);
+  const refunded = total - charged;
+  const label = opts.note ?? `cita #${appointmentId}`;
+
+  if (charged > 0) {
+    await exec(
+      `INSERT INTO creditTransactions (userId, batchId, delta, reason, appointmentId, description)
+       VALUES (?, NULL, ?, 'consume', ?, ?)`,
+      [userId, -charged, appointmentId, (opts.chargeNote ?? `Cargo de ${charged} (${label})`).slice(0, 255)]
+    );
+  }
+
+  let expiresAt: Date | null = null;
+  if (refunded > 0) {
+    expiresAt = new Date(Date.now() + opts.days * 24 * 60 * 60 * 1000);
+    const ins = await exec(
+      `INSERT INTO creditBatches (userId, amount, remaining, reservedAmount, source, expiresAt, expiredEarly)
+       VALUES (?, ?, ?, 0, 'refund', ?, 0)`,
+      [userId, refunded, refunded, toMysqlDatetime(expiresAt)]
+    );
+    await exec(
+      `INSERT INTO creditTransactions (userId, batchId, delta, reason, appointmentId, description)
+       VALUES (?, ?, ?, 'refund', ?, ?)`,
+      [
+        userId, Number(ins?.insertId ?? 0) || null, refunded, appointmentId,
+        `Reintegro de ${refunded} créditos (${label}), vigentes ${opts.days} días`.slice(0, 255),
+      ]
+    );
+  }
+
+  console.log(`[refundCreditsWithExpiry] cita ${appointmentId}: reintegro ${refunded}, cargo ${charged}`);
+  return { total, refunded, charged, expiresAt };
+}
+
+/**
  * Expire all remaining credits for a user immediately (called when subscription is cancelled).
  */
 export async function expireAllCredits(userId: number): Promise<number> {

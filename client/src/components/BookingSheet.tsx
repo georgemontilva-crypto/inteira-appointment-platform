@@ -243,8 +243,10 @@ export function BookingSheet({
           <div className="rounded-xl bg-muted/40 p-4 space-y-3">
             <p className="text-[13px] text-muted-foreground leading-snug">
               Los créditos quedan retenidos al apartar y se cobran cuando la sesión
-              ocurre. Puedes cancelar sin costo hasta 4 horas antes; después de ese
-              plazo la sesión consume los créditos.
+              ocurre. Puedes cancelar sin costo hasta 4 horas antes; con menos de 4
+              horas se descuentan $100 MXN y el resto se reintegra en créditos con
+              vigencia de 15 días. Si no te conectas dentro de los 10 minutos desde
+              el inicio, la sesión se cierra y se cobra completa.
             </p>
             <label className="flex items-start gap-2.5 text-sm cursor-pointer">
               <span

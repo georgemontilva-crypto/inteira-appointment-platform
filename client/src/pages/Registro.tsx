@@ -1,5 +1,6 @@
 import { useAuth } from "@/_core/hooks/useAuth";
 import { useEffect, useState } from "react";
+import { ageFromBirthDate, MIN_AGE_YEARS } from "@shared/policies";
 import { useLocation } from "wouter";
 
 export default function Registro() {
@@ -10,7 +11,7 @@ export default function Registro() {
   const initialEmail = new URLSearchParams(window.location.search).get("email") ?? "";
 
   const [step, setStep] = useState<"form" | "verify">("form");
-  const [formData, setFormData] = useState({ firstName: "", lastName: "", email: initialEmail });
+  const [formData, setFormData] = useState({ firstName: "", lastName: "", email: initialEmail, birthDate: "" });
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [otpCode, setOtpCode] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -34,13 +35,16 @@ export default function Registro() {
   }, [isAuthenticated, loading, user, navigate]);
 
   const handleRequestOtp = async () => {
-    setSubmitting(true);
     setAuthError("");
+    const edad = ageFromBirthDate(formData.birthDate);
+    if (edad === null || edad > 120) { setAuthError("Indica tu fecha de nacimiento."); return; }
+    if (edad < MIN_AGE_YEARS) { setAuthError(`Debes tener al menos ${MIN_AGE_YEARS} años para crear una cuenta.`); return; }
+    setSubmitting(true);
     try {
       const res = await fetch("/api/auth/email/register-otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(formData),
+        body: JSON.stringify({ ...formData, acceptedTerms: termsAccepted }),
       });
       const data = await res.json();
       if (!res.ok) { setAuthError(data.error ?? "Error enviando código"); return; }
@@ -152,6 +156,19 @@ export default function Registro() {
                   onChange={(e) => setFormData((d) => ({ ...d, email: e.target.value }))}
                   className={inputClass}
                 />
+                <div>
+                  <label htmlFor="reg-birthDate" className="block text-xs text-muted-foreground mb-1">
+                    Fecha de nacimiento (debes ser mayor de {MIN_AGE_YEARS} años)
+                  </label>
+                  <input
+                    id="reg-birthDate"
+                    type="date"
+                    value={formData.birthDate}
+                    max={new Date().toISOString().slice(0, 10)}
+                    onChange={(e) => setFormData((d) => ({ ...d, birthDate: e.target.value }))}
+                    className={inputClass}
+                  />
+                </div>
                 <label className="flex items-start gap-2 cursor-pointer select-none">
                   <input
                     type="checkbox"
@@ -161,7 +178,7 @@ export default function Registro() {
                   />
                   <span className="text-xs text-muted-foreground leading-relaxed">
                     Acepto los{" "}
-                    <a href="/terminos" className="text-primary hover:underline">Términos de servicio</a>
+                    <a href="/terminos" target="_blank" rel="noreferrer" className="text-primary hover:underline">Términos y Condiciones</a>
                     {" "}y la{" "}
                     <a href="/privacidad" className="text-primary hover:underline">Política de privacidad</a>
                   </span>
@@ -178,6 +195,7 @@ export default function Registro() {
                     !formData.firstName.trim() ||
                     !formData.lastName.trim() ||
                     !formData.email.trim() ||
+                    !formData.birthDate ||
                     !termsAccepted
                   }
                   className={btnPrimary}

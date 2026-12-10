@@ -982,6 +982,39 @@ async function runStartupMigrations() {
     `).catch(() => {});
     console.log("[Migration] emailOtps table ready");
 
+    // ── Reglas de asistencia, cargos y reintegros (cambios dic-2026) ──────────
+    // Resultado de asistencia por cita: quién entró y qué se decidió.
+    await db.execute("ALTER TABLE `appointments` ADD COLUMN `attendanceOutcome` VARCHAR(24) NULL").catch(() => {});
+    await db.execute("ALTER TABLE `appointments` ADD COLUMN `attendanceDecidedAt` DATETIME NULL").catch(() => {});
+    await db.execute("ALTER TABLE `appointments` ADD COLUMN `attendanceNote` VARCHAR(255) NULL").catch(() => {});
+    // Cargos al asesor: cuánto se cobró ya y cuánto queda pendiente.
+    await db.execute("ALTER TABLE `professionalPenalties` MODIFY COLUMN `penaltyType` VARCHAR(32) NOT NULL").catch(() => {});
+    await db
+      .execute("ALTER TABLE `professionalPenalties` ADD COLUMN `collectedAmount` INT NOT NULL DEFAULT 0")
+      .then(async () => {
+        // Los cargos anteriores ya se descontaron al crearse: se marcan como
+        // cobrados para que el cobro de pendientes no los vuelva a descontar.
+        await db.execute(
+          "UPDATE `professionalPenalties` SET `collectedAmount` = `amount`, `status` = 'collected' WHERE `status` = 'pending'"
+        );
+      })
+      .catch(() => {});
+    // Lotes de reintegro (vencen a los 15 días) y cargo por cancelación tardía.
+    await db.execute(
+      "ALTER TABLE `creditBatches` MODIFY COLUMN `source` ENUM('purchase','plan','plan_basic','plan_pro','individual_basic','individual_premium','admin_grant','test_20','bonus','referral','refund') NOT NULL DEFAULT 'purchase'"
+    ).catch(() => {});
+    // Historial de correos: cualquier tipo de correo, ligado a la cita y al usuario.
+    await db.execute("ALTER TABLE `emailLogs` MODIFY COLUMN `emailType` VARCHAR(64) NOT NULL DEFAULT 'general'").catch(() => {});
+    await db.execute("CREATE INDEX `emailLogs_appointmentId_idx` ON `emailLogs` (`appointmentId`)").catch(() => {});
+    // Registro: fecha de nacimiento (mayoría de edad) y aceptación de términos.
+    await db.execute("ALTER TABLE `users` ADD COLUMN `birthDate` DATE NULL").catch(() => {});
+    await db.execute("ALTER TABLE `users` ADD COLUMN `acceptedTermsAt` TIMESTAMP NULL").catch(() => {});
+    await db.execute("ALTER TABLE `emailOtps` ADD COLUMN `birthDate` DATE NULL").catch(() => {});
+    await db.execute("ALTER TABLE `emailOtps` ADD COLUMN `acceptedTerms` BOOLEAN NOT NULL DEFAULT FALSE").catch(() => {});
+    // Membresía: aviso 5 días antes de que termine (uno por compra).
+    await db.execute("ALTER TABLE `creditBatches` ADD COLUMN `expiryNoticeSentAt` DATETIME NULL").catch(() => {});
+    console.log("[Migration] reglas de asistencia, cargos y reintegros listas");
+
     // Add reminder15sent column to appointments (tracks 15-min reminder emails)
     try {
       const [r15Rows] = await db.execute(
@@ -1400,10 +1433,12 @@ setInterval(async () => {
 // Correr una vez al arrancar (30s para que las migraciones terminen)
 setTimeout(() => retryPendingPayments().catch(console.error), 30000);
 
-// ─── Cron: auto no-show + auto-complete pending_review cada 5 minutos ─────────
+// ─── Cron: asistencia (plazo de 10 min, cierre y reseñas) cada minuto ─────────
+// Cada minuto para que el cierre por no-show ocurra a los 10 minutos y no
+// hasta 5 minutos después.
 setInterval(() => {
   runAttendanceCron().catch((e: any) => console.error("[Cron] asistencia:", e?.message));
-}, 5 * 60 * 1000);
+}, 60 * 1000);
 
 // ─── Cron: recordatorio 15 min antes — corre cada 5 minutos ──────────────────
 setInterval(async () => {
@@ -1488,6 +1523,18 @@ setInterval(async () => {
     });
   } catch (e) {}
 }, 4 * 60 * 1000);
+
+// ─── Cron: aviso de membresía por terminar (5 días antes) — cada hora ─────────
+setInterval(() => {
+  import("../membershipCron")
+    .then((m) => m.runMembershipExpiryNotices())
+    .catch((e: any) => console.error("[Cron] aviso de membresía:", e?.message));
+}, 60 * 60 * 1000);
+setTimeout(() => {
+  import("../membershipCron")
+    .then((m) => m.runMembershipExpiryNotices())
+    .catch((e: any) => console.error("[Cron] aviso de membresía:", e?.message));
+}, 90_000);
 
 // ─── Cron: expire timed-out credit batches every hour ─────────────────────────
 const ONE_HOUR_MS = 60 * 60 * 1000;

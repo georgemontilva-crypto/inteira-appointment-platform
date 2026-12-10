@@ -1,12 +1,24 @@
 /**
- * Cron de asistencia: activa las citas que empiezan, decide qué pasó con las
- * que terminaron (realizada, asesor ausente, cliente ausente, revisión),
- * cobra o reembolsa, paga al asesor y cierra las que esperaban reseña.
+ * Cron de asistencia: activa las citas que empiezan, decide qué pasó con cada
+ * una (realizada, asesor ausente, cliente ausente, ambos ausentes, revisión),
+ * cobra o reintegra, paga al asesor y cierra las que esperaban reseña.
  *
  * Vive aparte de server/_core/index.ts para poder ejecutarlo en pruebas; el
- * servidor lo programa cada 5 minutos.
+ * servidor lo programa cada minuto.
  */
+let running = false;
 export async function runAttendanceCron(): Promise<void> {
+  // Una sola pasada a la vez: si la anterior sigue en curso, esta se salta.
+  if (running) return;
+  running = true;
+  try {
+    await runAttendanceCronOnce();
+  } finally {
+    running = false;
+  }
+}
+
+async function runAttendanceCronOnce(): Promise<void> {
   try {
     const { getDb } = await import("./db");
     const db = await getDb();
@@ -29,163 +41,59 @@ export async function runAttendanceCron(): Promise<void> {
       );
     });
 
-    // Check 1: citas scheduled/in_progress sin cerrar después de 3 horas.
-    // Antes se asumía SIEMPRE que el ausente era el usuario y se le pagaba al
-    // profesional. Ahora se decide según quién entró realmente a la sala:
-    //   · profesional NO entró  → reembolso al usuario, el profesional NO cobra
-    //   · profesional entró, usuario no → no-show del usuario (comportamiento previo)
-    //   · ninguno entró         → reembolso al usuario (no hubo servicio)
-    const staleAppointments = await new Promise<any[]>((resolve) => {
-      client.execute(
-        `SELECT a.id, a.professionalId, a.userId, a.appointmentDate, a.durationMinutes,
-                a.userJoinedAt, a.professionalJoinedAt, a.videoCallId,
-                p.tier, p.userId AS profUserId, u.email AS userEmail, u.name AS userName
-         FROM appointments a
-         JOIN professionals p ON p.id = a.professionalId
-         JOIN \`users\` u ON u.id = a.userId
-         WHERE a.status IN ('scheduled', 'in_progress')
-         AND a.modality = 'online'
-         AND DATE_ADD(a.appointmentDate, INTERVAL 3 HOUR) < NOW()`,
-        [],
-        (err: any, results: any) => {
-          if (err) { console.error("[Cron] noshow-select error:", err?.message); resolve([]); }
-          else resolve(Array.isArray(results) ? results : []);
-        }
-      );
-    });
-
-    if (staleAppointments.length > 0) {
-      const { creditProfessionalEarning } = await import("./professionalWallet");
-      const { confirmCredits, refundCredits, getAppointmentBilling } = await import("./credits");
-      const { sendCreditsDebitedEmail } = await import("./email");
-      const { createNotification } = await import("./notifications");
-
-      const { loadPresence, decideAttendance } = await import("./attendance");
-
-      for (const row of staleAppointments) {
-        // Tipo de sesión y de precio según los créditos realmente cobrados.
-        // durationMinutes no sirve: básica y premium duran ambas 60 minutos.
-        const billing = await getAppointmentBilling(row.id);
-        const sessionCost = billing.credits;
-
-        // Presencia REAL en la sala: webhooks de Daily, completados con una
-        // consulta directa a Daily si algun evento se perdio.
-        const sessionEnd = new Date(
-          new Date(row.appointmentDate).getTime() + (row.durationMinutes ?? 60) * 60000
-        );
-        const presence = await loadPresence(client, row.id, row.videoCallId ?? null);
-        const verdict = decideAttendance(presence, sessionEnd);
-
-        // Ni se reembolsa ni se paga sin evidencia clara. Cubre el webhook aun
-        // no configurado, la sala usada sin token, y el caso de que ambos
-        // entraran pero nunca coincidieran el minimo de minutos.
-        if (verdict.outcome === "inconclusive") {
-          await new Promise<void>((resolve) => {
-            client.execute(
-              `UPDATE appointments SET status = 'pending_review', updatedAt = NOW()
-               WHERE id = ? AND status IN ('scheduled', 'in_progress')`,
-              [row.id],
-              (err: any) => { if (err) console.error("[Cron] pending_review update:", err?.message); resolve(); }
-            );
+    // Check 1: asistencia de las citas online (ver attendanceSettlement.ts).
+    //   a) A los 10 minutos del inicio se revisa quién se conectó: ambos, uno
+    //      o ninguno, y se aplica la regla de cada caso.
+    //   b) Al terminar, las citas con ambos presentes se liquidan 70/30.
+    //   c) Lo que quedó sin evaluar de antes va a revisión, sin penalizar.
+    {
+      const { GRACE_MINUTES } = await import("@shared/policies");
+      const { SETTLEMENT_SELECT, evaluateGrace, evaluateEnd, evaluateLegacy } = await import("./attendanceSettlement");
+      const select = (where: string, params: any[] = []) =>
+        new Promise<any[]>((resolve) => {
+          client.execute(`${SETTLEMENT_SELECT} WHERE ${where}`, params, (err: any, results: any) => {
+            if (err) { console.error("[Cron] asistencia select:", err?.message); resolve([]); }
+            else resolve(Array.isArray(results) ? results : []);
           });
-          console.warn(`[Cron] Cita ${row.id} a revision manual: ${verdict.reason}`);
-          continue;
-        }
-
-        // La cita ocurrio: se cierra, se consumen los creditos y se paga.
-        if (verdict.outcome === "held") {
-          await new Promise<void>((resolve) => {
-            client.execute(
-              `UPDATE appointments SET status = 'completed', updatedAt = NOW()
-               WHERE id = ? AND status IN ('scheduled', 'in_progress')`,
-              [row.id],
-              (err: any) => { if (err) console.error("[Cron] completed update:", err?.message); resolve(); }
-            );
-          });
-          await confirmCredits(row.id).catch(() => {});
-          await creditProfessionalEarning(
-            row.professionalId, row.id,
-            (row.tier ?? "basic") as "basic" | "pro",
-            billing.sessionType, billing.pricingType
-          ).catch(() => {});
-          console.log(`[Cron] Cita ${row.id} completada (${verdict.overlapMinutes.toFixed(1)} min juntos)`);
-          continue;
-        }
-
-        if (verdict.outcome === "professional_absent") {
-          // ── El profesional nunca entró: la cita no se prestó ──────────────
-          await new Promise<void>((resolve) => {
-            client.execute(
-              `UPDATE appointments SET status = 'canceled', canceledBy = 'professional',
-                      canceledAt = NOW(), cancellationReason = 'El profesional no se presentó a la sesión',
-                      updatedAt = NOW()
-               WHERE id = ? AND status IN ('scheduled', 'in_progress')`,
-              [row.id],
-              (err: any) => { if (err) console.error("[Cron] prof-noshow update:", err?.message); resolve(); }
-            );
-          });
-
-          const refunded = await refundCredits(
-            row.userId, row.id, "el profesional no se presentó"
-          ).catch((e: any) => { console.error("[Cron] refundCredits:", e?.message); return 0; });
-
-          console.log(`[Cron] Professional no-show on appointment ${row.id}: refunded ${refunded} credits to user ${row.userId}`);
-
-          createNotification({
-            userId: row.userId,
-            type: "refund",
-            title: "💰 Créditos devueltos",
-            message: `El profesional no se presentó a tu cita. Te devolvimos ${refunded || sessionCost} créditos a tu wallet.`,
-            link: "/wallet",
-            audience: "user",
-          }).catch(() => {});
-
-          createNotification({
-            userId: row.profUserId,
-            type: "no_show",
-            title: "⚠️ No asististe a una asesoría",
-            message: "No ingresaste a una sesión agendada. Se reembolsó al cliente y no se generó pago.",
-            link: "/profesional/citas",
-            audience: "professional",
-          }).catch(() => {});
-
-          continue;
-        }
-
-        // ── El profesional sí entró y el usuario no: no-show del usuario ────
-        await new Promise<void>((resolve) => {
-          client.execute(
-            `UPDATE appointments SET status = 'no-show', updatedAt = NOW()
-             WHERE id = ? AND status IN ('scheduled', 'in_progress')`,
-            [row.id],
-            (err: any) => { if (err) console.error("[Cron] auto-noshow error:", err?.message); resolve(); }
-          );
         });
 
-        await confirmCredits(row.id).catch(() => {});
-        await creditProfessionalEarning(
-          row.professionalId, row.id,
-          (row.tier ?? "basic") as "basic" | "pro",
-          billing.sessionType, billing.pricingType
-        ).catch(() => {});
-        console.log(`[Cron] User no-show: professional ${row.professionalId} credited for appointment ${row.id}`);
+      // a) Plazo de conexión vencido (se da 1 minuto extra para que lleguen
+      //    los webhooks) y la cita es de las últimas 6 horas.
+      const enPlazo = await select(
+        `a.modality = 'online'
+           AND a.attendanceOutcome IS NULL
+           AND a.status IN ('scheduled', 'in_progress', 'pending_review')
+           AND DATE_ADD(a.appointmentDate, INTERVAL ? MINUTE) < NOW()
+           AND DATE_ADD(a.appointmentDate, INTERVAL 6 HOUR) > NOW()`,
+        [GRACE_MINUTES + 1]
+      );
+      for (const row of enPlazo) {
+        try { await evaluateGrace(row); }
+        catch (e: any) { console.error(`[Cron] asistencia cita ${row.id}:`, e?.message); }
+      }
 
-        if (row.userEmail) {
-          sendCreditsDebitedEmail({
-            userEmail: row.userEmail,
-            userName: row.userName ?? "Usuario",
-            credits: sessionCost,
-            appointmentDate: new Date(row.appointmentDate),
-          }).catch(() => {});
-        }
-        createNotification({
-          userId: row.userId,
-          type: "no_show",
-          title: "⚠️ Cita no completada",
-          message: "No asististe a tu cita. Los créditos han sido debitados.",
-          link: "/citas",
-          audience: "user",
-        }).catch(() => {});
+      // b) Ambos se conectaron y la sesión ya terminó (5 minutos de margen).
+      const terminadas = await select(
+        `a.modality = 'online'
+           AND a.attendanceOutcome = 'both_present'
+           AND a.status IN ('scheduled', 'in_progress', 'pending_review')
+           AND DATE_ADD(a.appointmentDate, INTERVAL (COALESCE(a.durationMinutes, 60) + 5) MINUTE) < NOW()`
+      );
+      for (const row of terminadas) {
+        try { await evaluateEnd(row); }
+        catch (e: any) { console.error(`[Cron] cierre cita ${row.id}:`, e?.message); }
+      }
+
+      // c) Sin evaluar y con más de 6 horas.
+      const antiguas = await select(
+        `a.modality = 'online'
+           AND a.attendanceOutcome IS NULL
+           AND a.status IN ('scheduled', 'in_progress', 'pending_review')
+           AND DATE_ADD(a.appointmentDate, INTERVAL 6 HOUR) <= NOW()`
+      );
+      for (const row of antiguas) {
+        try { await evaluateLegacy(row); }
+        catch (e: any) { console.error(`[Cron] cita antigua ${row.id}:`, e?.message); }
       }
     }
 
@@ -288,14 +196,20 @@ export async function runAttendanceCron(): Promise<void> {
       }
     }
 
-    // Check 2: auto-completar pending_review con más de 8 horas sin calificar
+    // Check 2: auto-completar pending_review con más de 8 horas sin calificar.
+    // Solo las que tienen prueba de haber ocurrido (ambos coincidieron en la
+    // sala, o llegada registrada en presencial). Antes una cita a la que no
+    // entró nadie caía aquí y a las 8 horas se le pagaba al asesor.
     const pendingRows = await new Promise<any[]>((resolve) => {
       client.execute(
         `SELECT a.id, a.professionalId, a.userId AS clientUserId, a.durationMinutes, p.tier, p.userId AS profUserId
          FROM appointments a
          JOIN professionals p ON p.id = a.professionalId
          WHERE a.status = 'pending_review'
-         AND NOT (a.modality = 'in_person' AND a.checkedInAt IS NULL)
+         AND (
+              (a.modality = 'in_person' AND a.checkedInAt IS NOT NULL)
+           OR (a.modality = 'online' AND a.attendanceOutcome = 'held')
+         )
          AND DATE_ADD(a.updatedAt, INTERVAL 8 HOUR) < NOW()`,
         [],
         (err: any, results: any) => {

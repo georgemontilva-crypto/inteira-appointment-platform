@@ -1,3 +1,4 @@
+import { ageFromBirthDate, MIN_AGE_YEARS } from "@shared/policies";
 import { useState, useRef } from "react";
 import { LocationSelect } from "@/components/LocationSelect";
 import { trpc } from "@/lib/trpc";
@@ -486,6 +487,8 @@ export default function RegisterProfessional({ embedded = false }: { embedded?: 
   const [, navigate] = useLocation();
   const [submitted, setSubmitted] = useState(false);
   const [uploading, setUploading] = useState(false);
+  // Solo se pide al crear una cuenta nueva (mayoría de edad).
+  const [birthDate, setBirthDate] = useState("");
 
   const [form, setForm] = useState({
     firstName: "",
@@ -599,6 +602,11 @@ export default function RegisterProfessional({ embedded = false }: { embedded?: 
     if (!isAuthenticated && !form.email.trim()) return toast.error("El email es obligatorio");
     if (!isAuthenticated && password.length < 8) return toast.error("La contraseña debe tener al menos 8 caracteres");
     if (!isAuthenticated && password !== passwordConfirm) return toast.error("Las contraseñas no coinciden");
+    if (!isAuthenticated) {
+      const edad = ageFromBirthDate(birthDate);
+      if (edad === null || edad > 120) return toast.error("Indica tu fecha de nacimiento");
+      if (edad < MIN_AGE_YEARS) return toast.error(`Debes tener al menos ${MIN_AGE_YEARS} años para crear una cuenta`);
+    }
     if (!form.specialtyId) return toast.error("Selecciona la especialidad en la plataforma");
     if (!form.bio.trim()) return toast.error("La descripción profesional es obligatoria");
     if (!profilePhoto) return toast.error("La foto de perfil es obligatoria");
@@ -700,7 +708,7 @@ export default function RegisterProfessional({ embedded = false }: { embedded?: 
       if (isAuthenticated) {
         registerMutation.mutate(payload);
       } else {
-        registerNewMutation.mutate({ ...payload, email: form.email.trim(), fullName, password: password || undefined });
+        registerNewMutation.mutate({ ...payload, email: form.email.trim(), fullName, password: password || undefined, birthDate });
       }
     } catch (err: unknown) {
       const mensaje = err instanceof Error && err.message
@@ -843,6 +851,16 @@ export default function RegisterProfessional({ embedded = false }: { embedded?: 
               value={form.lastName} onChange={(e) => handleChange("lastName", e.target.value)} />
           </div>
         </div>
+
+        {!isAuthenticated && (
+          <div className="space-y-2">
+            <Label htmlFor="r-birthDate">Fecha de nacimiento <span className="text-red-500">*</span></Label>
+            <Input id="r-birthDate" type="date" value={birthDate}
+              max={new Date().toISOString().slice(0, 10)}
+              onChange={(e) => setBirthDate(e.target.value)} />
+            <p className="text-xs text-muted-foreground">Debes ser mayor de {MIN_AGE_YEARS} años para crear una cuenta.</p>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="space-y-2">

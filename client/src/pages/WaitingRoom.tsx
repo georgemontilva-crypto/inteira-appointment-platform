@@ -1,3 +1,4 @@
+import { GRACE_MINUTES } from "@shared/policies";
 import { useEffect, useState } from "react";
 import { useRoute, useLocation } from "wouter";
 import { format } from "date-fns";
@@ -131,6 +132,12 @@ export default function WaitingRoom() {
             </div>
           ) : (
             <>
+              <p className="rounded-xl bg-amber-50 text-amber-800 px-4 py-3 text-[13px] text-center leading-snug">
+                Conéctate antes de las{" "}
+                <strong>{format(new Date(start.getTime() + GRACE_MINUTES * 60_000), "HH:mm")}</strong>.
+                Pasados {GRACE_MINUTES} minutos del inicio, la sesión se cierra para quien no se haya conectado.
+              </p>
+
               {/* Estado de llegada de ambos */}
               <div className="space-y-2">
                 <div className="flex items-center gap-3 rounded-xl border border-border p-3">

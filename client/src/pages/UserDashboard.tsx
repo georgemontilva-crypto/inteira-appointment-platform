@@ -196,9 +196,12 @@ export default function UserDashboard() {
 
   // ── Mutations ──────────────────────────────────────────────────────────
   const cancelMutation = trpc.appointment.cancelAppointment.useMutation({
-    onSuccess: () => {
+    onSuccess: (data: any) => {
       toast.success("Cita cancelada", {
-        description: "Tus créditos han sido reembolsados automáticamente.",
+        description: data?.charged > 0
+          ? `Se descontaron $${data.charged} MXN y reintegramos ${data.refunded} créditos (vigentes 15 días).`
+          : "Tus créditos han sido reembolsados automáticamente.",
+        duration: 8000,
       });
       setCancelingId(null);
       utils.user.getAppointments.invalidate();

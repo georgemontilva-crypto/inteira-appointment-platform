@@ -28,7 +28,6 @@ export default function BookAppointment() {
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
   const [sessionType, setSessionType] = useState<"basic" | "premium">("basic");
 
-  const [notes, setNotes] = useState("");
   const [policyAccepted, setPolicyAccepted] = useState(false);
   const [step, setStep] = useState<"date" | "time" | "confirm" | "done">("date");
   const [confirmedVideoLink, setConfirmedVideoLink] = useState<string | null>(null);
@@ -142,7 +141,6 @@ export default function BookAppointment() {
       professionalId,
       appointmentDate: mysqlDatetime,
       sessionType,
-      notes: notes || undefined,
       timezoneOffset: new Date().getTimezoneOffset() * -1,
       modality: modalidad,
     });
@@ -456,18 +454,6 @@ export default function BookAppointment() {
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  <div>
-                    <label className="text-sm font-medium mb-2 block">
-                      Notas para el especialista (opcional)
-                    </label>
-                    <textarea
-                      value={notes}
-                      onChange={(e) => setNotes(e.target.value)}
-                      placeholder="Describe brevemente el motivo de tu consulta..."
-                      className="w-full rounded-xl border border-border p-3 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary min-h-[100px] bg-background"
-                    />
-                  </div>
-
                   {/* Política de cancelación */}
                   <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 space-y-3">
                     <div className="flex items-start gap-2">
@@ -476,7 +462,8 @@ export default function BookAppointment() {
                         <p className="text-sm font-semibold text-amber-800">⚠️ Política de cancelación</p>
                         <p className="text-sm text-amber-700 mt-1 leading-relaxed">
                           Puedes cancelar sin costo hasta 4 horas antes de tu cita.<br />
-                          Si cancelas con menos de 4 horas o no te presentas, perderás los créditos de esta sesión.
+                          Si cancelas con menos de 4 horas se descuentan $100 MXN y el resto se reintegra en créditos con vigencia de 15 días.<br />
+                          Si no te conectas dentro de los 10 minutos desde el inicio, la sesión se cierra y se cobra completa.
                         </p>
                       </div>
                     </div>
