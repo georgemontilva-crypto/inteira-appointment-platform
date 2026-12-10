@@ -14,7 +14,7 @@ import { serveStatic, setupVite } from "./vite";
 import { expireTimedOutBatches } from "../credits";
 import { retryPendingPayments } from "../paymentProcessor";
 import { storagePut } from "../storage";
-import { ensurePrivateFilesTable, migrateLegacyDocuments, registerPrivateFileRoutes, savePrivateFile, sniffMime } from "../privateFiles";
+import { ensurePrivateFilesTable, migrateLegacyDocuments, registerPrivateFileRoutes, relocatePrivateFiles, savePrivateFile, sniffMime } from "../privateFiles";
 import { runAttendanceCron } from "../attendanceCron";
 import { registerStripeRoutes } from "../stripe";
 import { sdk } from "./sdk";
@@ -961,7 +961,10 @@ async function runStartupMigrations() {
     // Los documentos que ya estaban con URL pública se pasan a privado en
     // segundo plano, sin frenar el arranque. No borra los originales.
     setTimeout(() => {
-      migrateLegacyDocuments().catch((e: any) => console.warn("[Documentos] migración:", e?.message));
+      migrateLegacyDocuments()
+        .catch((e: any) => console.warn("[Documentos] migración:", e?.message))
+        .then(() => relocatePrivateFiles())
+        .catch((e: any) => console.warn("[Documentos] traslado:", e?.message));
     }, 15_000);
     // Membresía cancelada por la persona: conserva sus créditos, deja el precio de miembro.
     await db.execute("ALTER TABLE `creditBatches` ADD COLUMN `membershipCanceledAt` DATETIME NULL").catch(() => {});

@@ -15,6 +15,11 @@ export const ENV = {
   // Bucket SIN acceso público para documentos de identidad y comprobantes.
   // Si no se define, se usa el mismo bucket con claves que nunca salen del servidor.
   r2PrivateBucketName: process.env.R2_PRIVATE_BUCKET_NAME ?? "",
+  // Opcionales: si el bucket privado vive en OTRA cuenta de Cloudflare, sus
+  // propias credenciales. Si faltan, se usan las de la cuenta principal.
+  r2PrivateAccountId: process.env.R2_PRIVATE_ACCOUNT_ID ?? "",
+  r2PrivateAccessKeyId: process.env.R2_PRIVATE_ACCESS_KEY_ID ?? "",
+  r2PrivateSecretAccessKey: process.env.R2_PRIVATE_SECRET_ACCESS_KEY ?? "",
   // Solo para pruebas locales con un servidor compatible con S3.
   r2Endpoint: process.env.R2_ENDPOINT ?? "",
   resendApiKey: process.env.RESEND_API_KEY ?? "",

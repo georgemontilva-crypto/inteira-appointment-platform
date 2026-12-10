@@ -12,10 +12,13 @@ import { randomBytes, randomUUID } from "node:crypto";
 import * as db from "./db";
 import { sdk } from "./_core/sdk";
 import {
+  currentPrivateLocation,
   publicKeyFromUrl,
+  storageDeletePrivate,
   storageDeletePublic,
   storagePutPrivate,
   storageReadPrivate,
+  storageReadPrivateBuffer,
   storageReadPublic,
 } from "./storage";
 
@@ -62,6 +65,9 @@ export async function ensurePrivateFilesTable(): Promise<void> {
        UNIQUE KEY privateFiles_token (token)
      )`
   );
+  // 'main' = bucket principal (clave que no sale del servidor);
+  // 'private' = bucket privado aparte (R2_PRIVATE_BUCKET_NAME).
+  await q("ALTER TABLE privateFiles ADD COLUMN storedIn VARCHAR(16) NOT NULL DEFAULT 'main'").catch(() => {});
 }
 
 /** Guarda un documento privado y devuelve la referencia que va a la base. */
@@ -73,10 +79,11 @@ export async function savePrivateFile(
 ): Promise<string> {
   const token = randomBytes(24).toString("hex");
   const storageKey = `private/${randomUUID()}-${randomUUID()}`;
-  await storagePutPrivate(storageKey, buffer, mimeType);
+  const donde = currentPrivateLocation();
+  await storagePutPrivate(storageKey, buffer, mimeType, donde);
   await q(
-    "INSERT INTO privateFiles (token, storageKey, mimeType, sizeBytes, uploadedBy, legacyPublicKey) VALUES (?, ?, ?, ?, ?, ?)",
-    [token, storageKey, mimeType, buffer.length, uploadedBy, legacyPublicKey]
+    "INSERT INTO privateFiles (token, storageKey, mimeType, sizeBytes, uploadedBy, legacyPublicKey, storedIn) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    [token, storageKey, mimeType, buffer.length, uploadedBy, legacyPublicKey, donde]
   );
   return `/api/files/${token}.${EXT[mimeType] ?? "bin"}`;
 }
@@ -105,14 +112,14 @@ export function registerPrivateFileRoutes(app: Express): void {
       try { user = await sdk.authenticateRequest(req); } catch { user = null; }
       if (!user) return res.status(401).json({ error: "Inicia sesión para ver este documento." });
 
-      const rows = await q<any[]>("SELECT storageKey, mimeType, uploadedBy FROM privateFiles WHERE token = ? LIMIT 1", [token]);
+      const rows = await q<any[]>("SELECT storageKey, mimeType, uploadedBy, storedIn FROM privateFiles WHERE token = ? LIMIT 1", [token]);
       const file = Array.isArray(rows) ? rows[0] : null;
       // Misma respuesta si no existe o si no es suyo: no se confirma a un
       // tercero que el documento existe.
       const permitido = file && (user.role === "admin" || (file.uploadedBy != null && Number(file.uploadedBy) === Number(user.id)));
       if (!permitido) return res.status(404).json({ error: "Archivo no encontrado" });
 
-      const { body, contentLength } = await storageReadPrivate(file.storageKey);
+      const { body, contentLength } = await storageReadPrivate(file.storageKey, file.storedIn === "private" ? "private" : "main");
       res.setHeader("Content-Type", file.mimeType);
       res.setHeader("Content-Disposition", "inline");
       res.setHeader("Cache-Control", "private, no-store");
@@ -169,6 +176,36 @@ export async function migrateLegacyDocuments(limit = 300): Promise<{ moved: numb
     }
   }
   if (moved || failed) console.log(`[Documentos] Pasados a privado: ${moved}; con error: ${failed}`);
+  return { moved, failed };
+}
+
+/**
+ * Si se configuró un bucket privado aparte después de haber guardado
+ * documentos en el principal, los traslada: copia al privado, actualiza la
+ * fila y solo entonces quita la copia interna del bucket principal.
+ */
+export async function relocatePrivateFiles(limit = 500): Promise<{ moved: number; failed: number }> {
+  let moved = 0, failed = 0;
+  if (currentPrivateLocation() !== "private") return { moved, failed };
+  const rows = await q<any[]>(`SELECT id, storageKey, mimeType FROM privateFiles WHERE storedIn = 'main' LIMIT ${Number(limit)}`);
+  for (const row of Array.isArray(rows) ? rows : []) {
+    try {
+      const data = await storageReadPrivateBuffer(row.storageKey, "main");
+      if (data.length === 0) { failed++; continue; }
+      await storagePutPrivate(row.storageKey, data, row.mimeType, "private");
+      const r: any = await q("UPDATE privateFiles SET storedIn = 'private' WHERE id = ? AND storedIn = 'main'", [row.id]);
+      if (r?.affectedRows > 0) {
+        moved++;
+        await storageDeletePrivate(row.storageKey, "main").catch((e: any) =>
+          console.warn("[Documentos] Trasladado, pero no se pudo quitar la copia anterior:", e?.name ?? e?.message)
+        );
+      }
+    } catch (e: any) {
+      failed++;
+      console.warn(`[Documentos] No se pudo trasladar el archivo #${row.id}:`, e?.name ?? e?.message);
+    }
+  }
+  if (moved || failed) console.log(`[Documentos] Trasladados al bucket privado: ${moved}; con error: ${failed}`);
   return { moved, failed };
 }
 
