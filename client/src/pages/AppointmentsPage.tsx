@@ -650,7 +650,6 @@ export default function AppointmentsPage() {
               )}
             </div>
 
-            <div className="h-6 md:h-0" />
           </div>
         </div>
 

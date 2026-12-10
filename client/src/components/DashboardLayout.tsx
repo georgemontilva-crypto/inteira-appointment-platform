@@ -609,7 +609,9 @@ export default function DashboardLayout({ children, title, subtitle, headerRight
               </div>
             </div>
           )}
-          <div>{children}</div>
+          {/* La primera pieza de cada pantalla ocupa al menos el alto
+              visible: su fondo llega hasta abajo aunque tenga poco contenido. */}
+          <div className="min-h-full flex flex-col [&>*:first-child]:flex-1">{children}</div>
         </main>
       </div>
 
