@@ -83,10 +83,12 @@ const CAROUSEL_ITEMS = [
 ];
 
 const stats = [
-  { value: "500+", label: "Especialistas activos" },
-  { value: "10k+", label: "Consultas realizadas" },
-  { value: "4.9", label: "Calificación promedio" },
+  // Solo datos que la plataforma puede sostener (antes había cifras de
+  // uso inventadas: "500+ especialistas", "10k+ consultas", "4.9").
+  { value: "60 min", label: "Cada sesión" },
   { value: "7", label: "Áreas de especialidad" },
+  { value: "$245", label: "Sesión con membresía, desde" },
+  { value: "100%", label: "Reintegro si tu especialista no se conecta" },
 ];
 
 const steps = [
@@ -417,7 +419,7 @@ export default function Home() {
             <p className="text-xs font-semibold text-[#A7774E] uppercase tracking-widest mb-2">Planes y precios</p>
             <h2 className="text-2xl md:text-3xl font-semibold text-gray-900">Elige el plan perfecto para ti</h2>
             <p className="text-sm text-gray-500 mt-2 max-w-xl mx-auto">
-              Suscripciones mensuales o compra individual. Sin contratos, cancela cuando quieras.
+              Membresías o compra individual. Pago único, sin contratos ni renovación automática.
             </p>
           </div>
 
@@ -431,12 +433,12 @@ export default function Home() {
                   <h3 className="text-xl font-bold text-gray-900">Plan Básico</h3>
                   <div className="flex items-baseline gap-1 mt-2">
                     <span className="text-3xl font-bold text-gray-900">${PRICING.PLAN_BASIC_MXN}</span>
-                    <span className="text-gray-400 text-sm">/mes</span>
+                    <span className="text-gray-400 text-sm">MXN · pago único</span>
                   </div>
                 </div>
                 <CardContent className="p-6 flex flex-col flex-1">
                   <ul className="space-y-3 mb-6">
-                    {["980 créditos mensuales", "4 sesiones básicas", "Vigencia 60 días", "Todas las especialidades"].map((f, j) => (
+                    {["980 créditos", "Alcanza para 4 sesiones básicas", "Vigencia de 60 días", "Todas las especialidades"].map((f, j) => (
                       <li key={j} className="flex items-center gap-2 text-sm text-gray-700">
                         <CheckCircle2 className="w-4 h-4 text-[#5B6A57] flex-shrink-0" />{f}
                       </li>
@@ -448,7 +450,7 @@ export default function Home() {
                     disabled={loadingPlan === "Plan Básico"}
                     onClick={() => handlePlanClick("plan_basic", "Plan Básico")}
                   >
-                    {loadingPlan === "Plan Básico" ? "Procesando..." : "Suscribirse"}
+                    {loadingPlan === "Plan Básico" ? "Procesando..." : "Adquirir Plan Básico"}
                   </Button>
                 </CardContent>
               </Card>
@@ -464,12 +466,12 @@ export default function Home() {
                   <h3 className="text-xl font-bold text-white">Plan Pro</h3>
                   <div className="flex items-baseline gap-1 mt-2">
                     <span className="text-3xl font-bold text-white">{PRICING_DISPLAY.PLAN_PRO}</span>
-                    <span className="text-white/70 text-sm">/mes</span>
+                    <span className="text-white/70 text-sm">MXN · pago único</span>
                   </div>
                 </div>
                 <CardContent className="p-6 flex flex-col flex-1 bg-white">
                   <ul className="space-y-3 mb-6">
-                    {["2,500 créditos mensuales", "2 sesiones premium", "Vigencia 60 días", "Acceso prioritario", "Soporte 24/7", "Precio especial en sesiones"].map((f, j) => (
+                    {["2,500 créditos", "Alcanza para 2 sesiones premium o 10 básicas", "Vigencia de 60 días", "Acceso a especialistas Pro", "Precio de miembro en todas las sesiones"].map((f, j) => (
                       <li key={j} className="flex items-center gap-2 text-sm text-gray-700">
                         <CheckCircle2 className="w-4 h-4 text-[#5B6A57] flex-shrink-0" />{f}
                       </li>
@@ -480,7 +482,7 @@ export default function Home() {
                     disabled={loadingPlan === "Plan Pro"}
                     onClick={() => handlePlanClick("plan_pro", "Plan Pro")}
                   >
-                    {loadingPlan === "Plan Pro" ? "Procesando..." : "Suscribirse"}
+                    {loadingPlan === "Plan Pro" ? "Procesando..." : "Adquirir Plan Pro"}
                   </Button>
                 </CardContent>
               </Card>
@@ -624,7 +626,7 @@ export default function Home() {
             <div className="relative z-10">
               <h2 className="text-2xl md:text-4xl font-semibold mb-3 text-white">¿Listo para tu primera consulta?</h2>
               <p className="text-white/70 text-sm md:text-base mb-6 max-w-xl mx-auto">
-                Únete a miles de personas que ya confían en Inteira para conectar con especialistas de calidad.
+                Crea tu cuenta gratis y aparta tu primera sesión con un especialista verificado.
               </p>
               <a href="/registro">
                 <Button size="lg" className="bg-white text-[#3d4a3a] hover:bg-white/90 font-semibold px-8 shadow-lg">
@@ -649,7 +651,7 @@ export default function Home() {
               </h2>
               <p className="text-gray-500 text-sm md:text-base mb-6">
                 Comparte tu conocimiento, amplía tu cartera de clientes y gestiona tus citas desde un solo lugar.
-                Más de <strong>500 profesionales</strong> ya confían en nuestra plataforma.
+                Tú pones el horario; Inteira se encarga de la agenda, la videollamada y el cobro.
               </p>
               <div className="flex flex-col sm:flex-row gap-3 justify-center md:justify-start">
                 <Link href="/registro-profesional">
@@ -662,7 +664,7 @@ export default function Home() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 w-full md:max-w-sm">
               {[
                 { icon: <Calendar className="w-5 h-5 text-[#5B6A57]" />, title: "Gestión de agenda", desc: "Controla tu disponibilidad fácilmente" },
-                { icon: <Users className="w-5 h-5 text-[#5B6A57]" />, title: "Más clientes", desc: "Accede a miles de usuarios que te buscan" },
+                { icon: <Users className="w-5 h-5 text-[#5B6A57]" />, title: "Más clientes", desc: "Aparece ante quienes buscan tu especialidad" },
                 { icon: <Shield className="w-5 h-5 text-[#5B6A57]" />, title: "Perfil verificado", desc: "Genera confianza con tu credencial" },
                 { icon: <Award className="w-5 h-5 text-[#5B6A57]" />, title: "Reseñas reales", desc: "Construye tu reputación con opiniones" },
               ].map((item, i) => (

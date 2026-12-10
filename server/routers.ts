@@ -421,6 +421,35 @@ export const appRouter = router({
         return await db.getUserById(ctx.user.id);
       }),
 
+    /**
+     * Completa el registro de quien entró por una vía que no lo pide (Google):
+     * fecha de nacimiento, para comprobar la mayoría de edad, y términos.
+     */
+    completeRegistration: protectedProcedure
+      .input(z.object({
+        birthDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Indica tu fecha de nacimiento"),
+        acceptedTerms: z.literal(true, { message: "Debes aceptar los Términos y Condiciones." }),
+      }))
+      .mutation(async ({ ctx, input }) => {
+        const edad = ageFromBirthDate(input.birthDate);
+        if (edad === null || edad > 120) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "La fecha de nacimiento no es válida." });
+        }
+        if (edad < MIN_AGE_YEARS) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: `Debes tener al menos ${MIN_AGE_YEARS} años para usar Inteira.` });
+        }
+        const dbConn = await db.getDb();
+        if (!dbConn) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "DB no disponible" });
+        await new Promise<void>((resolve, reject) => {
+          (dbConn as any).$client.execute(
+            "UPDATE `users` SET `birthDate` = ?, `acceptedTermsAt` = COALESCE(`acceptedTermsAt`, NOW()) WHERE `id` = ?",
+            [input.birthDate, ctx.user.id],
+            (err: any) => (err ? reject(err) : resolve())
+          );
+        });
+        return { success: true };
+      }),
+
     updateUserName: protectedProcedure
       .input(z.object({ firstName: z.string().min(1).max(100), lastName: z.string().min(1).max(100) }))
       .mutation(async ({ ctx, input }) => {

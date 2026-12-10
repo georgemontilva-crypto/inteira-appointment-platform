@@ -413,7 +413,7 @@ export default function Login() {
                   Crear cuenta — Usuarios y Profesionales
                 </a>
                 <p className="text-xs text-muted-foreground text-center mt-2">
-                  Gratis · Sin tarjeta de crédito · Cancela cuando quieras
+                  Crear tu cuenta es gratis. Solo pagas las sesiones que apartas.
                 </p>
               </>
             )}

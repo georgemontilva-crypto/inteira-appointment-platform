@@ -1,3 +1,4 @@
+import { MIN_AGE_YEARS } from "@shared/policies";
 import { getLoginUrl } from "@/const";
 import { useState, useEffect, useRef } from "react";
 import type { ReactElement } from "react";
@@ -151,6 +152,17 @@ export default function DashboardLayout({ children, title, subtitle, headerRight
     onError: (err) => toast.error(err.message ?? "Error al guardar el nombre"),
   });
   const needsOnboarding = !!user && (!user.name || user.name.trim() === "") && !updateUserName.isSuccess;
+
+  // Registro incompleto: quien entró con Google no pasó por el formulario
+  // que pide fecha de nacimiento y términos. Se le pide una sola vez.
+  const [birthDate, setBirthDate] = useState("");
+  const [termsOk, setTermsOk] = useState(false);
+  const completeRegistration = trpc.user.completeRegistration.useMutation({
+    onSuccess: () => { utils.auth.me.invalidate(); utils.user.getProfile.invalidate(); },
+    onError: (err) => toast.error(err.message ?? "No se pudo guardar"),
+  });
+  const needsAge =
+    !!user && user.role === "user" && !(user as any).birthDate && !needsOnboarding && !completeRegistration.isSuccess;
 
   const handleSaveName = () => {
     if (!firstName.trim() || !lastName.trim()) {
@@ -746,6 +758,44 @@ export default function DashboardLayout({ children, title, subtitle, headerRight
 
       {/* Changelog modal */}
       <ChangelogModal open={changelogOpen} onClose={() => setChangelogOpen(false)} />
+
+      {/* Registro incompleto: fecha de nacimiento y términos */}
+      {needsAge && (
+        <div className="fixed inset-0 z-[9999] bg-black/50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="completa-registro">
+          <div className="bg-white rounded-2xl p-6 w-full max-w-sm space-y-4">
+            <div>
+              <h2 id="completa-registro" className="text-lg font-semibold text-[#333]">Completa tu registro</h2>
+              <p className="text-sm text-[#666] mt-1">Inteira es para mayores de {MIN_AGE_YEARS} años. Solo te lo pedimos una vez.</p>
+            </div>
+            <div>
+              <label htmlFor="cr-birth" className="block text-xs text-[#666] mb-1">Fecha de nacimiento</label>
+              <input
+                id="cr-birth"
+                type="date"
+                value={birthDate}
+                max={new Date().toISOString().slice(0, 10)}
+                onChange={(e) => setBirthDate(e.target.value)}
+                className="w-full h-11 px-3 rounded-xl border border-[#ddd] text-sm focus:outline-none focus:ring-2 focus:ring-[#607562]/30 focus:border-[#607562]"
+              />
+            </div>
+            <label className="flex items-start gap-2 text-xs text-[#555] leading-relaxed cursor-pointer">
+              <input type="checkbox" checked={termsOk} onChange={(e) => setTermsOk(e.target.checked)} className="mt-0.5 w-4 h-4 accent-[#607562] flex-shrink-0" />
+              <span>
+                Acepto los <a href="/terminos" target="_blank" rel="noreferrer" className="text-[#607562] underline">Términos y Condiciones</a> y la{" "}
+                <a href="/privacidad" target="_blank" rel="noreferrer" className="text-[#607562] underline">Política de privacidad</a>
+              </span>
+            </label>
+            <button
+              onClick={() => completeRegistration.mutate({ birthDate, acceptedTerms: true })}
+              disabled={!birthDate || !termsOk || completeRegistration.isPending}
+              className="w-full h-11 rounded-xl bg-[#607562] text-white text-sm font-semibold disabled:opacity-50"
+            >
+              {completeRegistration.isPending ? "Guardando…" : "Continuar"}
+            </button>
+            <button onClick={logout} className="w-full text-xs text-[#888] hover:text-[#555]">Cerrar sesión</button>
+          </div>
+        </div>
+      )}
 
       {/* Onboarding modal — blocks UI until user sets their name */}
       {needsOnboarding && (
