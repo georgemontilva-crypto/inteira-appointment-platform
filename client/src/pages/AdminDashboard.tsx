@@ -172,7 +172,7 @@ function MiniBarChart({ data }: { data: { day: string; total: number; completed:
         const heightPct = Math.round((d.total / maxVal) * 100);
         const completedPct = d.total > 0 ? Math.round((d.completed / d.total) * 100) : 0;
         return (
-          <div key={d.day} className="flex-1 flex flex-col items-center gap-1 group relative">
+          <div key={d.day} className="flex-1 h-full flex flex-col justify-end items-center gap-1 group relative">
             <div
               className="w-full rounded-t-sm bg-primary/20 overflow-hidden flex flex-col justify-end"
               style={{ height: `${Math.max(heightPct, 4)}%` }}
@@ -375,10 +375,27 @@ export default function AdminDashboard() {
   // Colaboradora: admin con panel completo salvo planes/precios y gestión de roles.
   const isLimitedAdmin = (user as any)?.adminScope === "no_finance";
   const isFullAdmin = user?.role === "admin" && !isLimitedAdmin;
-  const [activeTab, setActiveTab] = useState<"overview" | "usuarios" | "profesionales" | "activos" | "consultorios" | "citas" | "contenido" | "planes" | "codigos" | "retiros" | "herramientas">(
-    // Las notificaciones de consultorio llevan a /admin#consultorios.
-    () => (typeof window !== "undefined" && window.location.hash === "#consultorios" ? "consultorios" : "overview")
-  );
+  type AdminTab = "overview" | "usuarios" | "profesionales" | "activos" | "consultorios" | "citas" | "contenido" | "planes" | "codigos" | "retiros" | "herramientas";
+  const ADMIN_TABS: AdminTab[] = ["overview", "usuarios", "profesionales", "activos", "consultorios", "citas", "contenido", "planes", "codigos", "retiros", "herramientas"];
+  // La pestaña vive en la dirección (/admin#retiros): las notificaciones
+  // enlazan así y antes solo #consultorios abría la suya; además al recargar
+  // se volvía siempre al resumen.
+  const tabFromHash = (): AdminTab => {
+    const h = typeof window !== "undefined" ? window.location.hash.replace("#", "") : "";
+    return (ADMIN_TABS as string[]).includes(h) ? (h as AdminTab) : "overview";
+  };
+  const [activeTab, setActiveTabState] = useState<AdminTab>(tabFromHash);
+  const setActiveTab = (tab: AdminTab) => {
+    setActiveTabState(tab);
+    if (typeof window !== "undefined") {
+      window.history.replaceState(null, "", tab === "overview" ? window.location.pathname : `#${tab}`);
+    }
+  };
+  useEffect(() => {
+    const onHash = () => setActiveTabState(tabFromHash());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
   const esAdmin = user?.role === "admin";
   const { data: consultoriosPendientes } = trpc.admin.listClinics.useQuery({ status: "pending" }, { enabled: esAdmin });
   const { data: presencialesSinCodigo } = trpc.admin.listInPersonReviews.useQuery(undefined, { enabled: esAdmin });
@@ -800,7 +817,7 @@ export default function AdminDashboard() {
               { icon: <Users className="w-4 h-4 text-blue-600" />, bg: "bg-blue-100", value: metrics?.totalUsers ?? "—", label: "Usuarios totales" },
               { icon: <UserCheck className="w-4 h-4 text-primary" />, bg: "bg-primary/10", value: metrics?.activeProfessionals ?? "—", label: "Profesionales activos", onClick: () => setActiveTab("profesionales") },
               { icon: <Calendar className="w-4 h-4 text-emerald-600" />, bg: "bg-emerald-100", value: metrics?.appointmentsToday ?? "—", label: "Citas hoy" },
-              { icon: <CreditCard className="w-4 h-4 text-purple-600" />, bg: "bg-purple-100", value: metrics?.activeSubscriptions ?? "—", label: "Suscripciones activas" },
+              { icon: <CreditCard className="w-4 h-4 text-purple-600" />, bg: "bg-purple-100", value: metrics?.activeSubscriptions ?? "—", label: "Membresías activas" },
             ].map((kpi, i) => (
               <div
                 key={i}
@@ -2602,9 +2619,9 @@ export default function AdminDashboard() {
                       )}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 pt-1 border-t border-border">
-                    <div className="flex items-center gap-1.5 flex-1">
-                      <span className="text-[11px] text-muted-foreground">Tier:</span>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-2 pt-2 border-t border-border">
+                    <div className="flex items-center gap-1.5 flex-1 min-w-max">
+                      <span className="text-[11px] text-muted-foreground">Nivel:</span>
                       <button
                         onClick={() => setTierConfirm({ professionalId: pro.id, name, newTier: "basic" })}
                         className={`px-2 py-0.5 rounded text-[11px] font-medium transition-colors ${
@@ -3402,7 +3419,7 @@ export default function AdminDashboard() {
         {activeTab === "planes" && isFullAdmin && (
           <div className="space-y-6 max-w-3xl">
             <h2 className="text-xl font-bold" style={{ fontFamily: "Poppins, sans-serif" }}>
-              Gestionar planes de suscripción
+              Planes y sesiones
             </h2>
 
             {/* Current plans */}

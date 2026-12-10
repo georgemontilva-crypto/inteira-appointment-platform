@@ -470,6 +470,18 @@ async function main() {
   const repetida = await espera(() => llamar(uPro).appointment.cancelAppointment({ appointmentId: filaAsesorTarde.id, acceptPenalty: true }));
   check("Asesor cancela tarde: repetir no cobra dos veces", !repetida.ok && (await walletDe(proId)) === walletAntesTarde - 100, await walletDe(proId));
 
+  // El admin reactiva una cita cancelada: vuelve a apartar créditos y crea sala
+  const saldoAntesReactivar = await saldo(beto);
+  const reactiva = await espera(() => llamar(admin).admin.reactivateAppointment({ appointmentId: filaDelAsesor.id }));
+  const [filaReactivada] = await q("SELECT status, videoCallUrlUser, attendanceOutcome FROM appointments WHERE id = ?", [filaDelAsesor.id]);
+  check("Reactivar: la cita vuelve a 'scheduled' con sala nueva y se apartan los 350 de nuevo", reactiva.ok && filaReactivada.status === "scheduled" && !!filaReactivada.videoCallUrlUser && (await saldo(beto)) === saldoAntesReactivar - 350, { e: (reactiva as any).e?.message, fila: filaReactivada, antes: saldoAntesReactivar, despues: await saldo(beto) });
+  await llamar(admin).appointment.cancelAppointment({ appointmentId: filaDelAsesor.id, reason: "prueba" });
+  check("Reactivar y volver a cancelar: Beto recupera los 350 una sola vez", (await saldo(beto)) === saldoAntesReactivar, await saldo(beto));
+  const reactivaPasada = await espera(() => llamar(admin).admin.reactivateAppointment({ appointmentId: asesorFalta.id }));
+  check("Reactivar: una cita que ya pasó no se puede reactivar", !reactivaPasada.ok && (await estado(asesorFalta.id)) === "canceled");
+  const busqueda = await llamar(admin).admin.searchAppointments({});
+  check("Admin: la lista de citas devuelve resultados", (busqueda as any[]).length > 5, (busqueda as any[]).length);
+
   const ajena = await espera(() => llamar(beto).appointment.cancelAppointment({ appointmentId: realizada.id }));
   check("Nadie puede cancelar la cita de otro", !ajena.ok);
 

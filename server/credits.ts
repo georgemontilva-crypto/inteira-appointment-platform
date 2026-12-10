@@ -636,7 +636,13 @@ export async function getAppointmentBilling(appointmentId: number): Promise<{
 
   const [creditRows, apptRows] = await Promise.all([
     exec(
-      `SELECT COALESCE(SUM(ABS(delta)), 0) AS total
+      // Lo vigente (apartado o consumido) manda; si no hay, lo que se
+      // reintegró. Sumar todo junto duplicaba el costo de una cita que se
+      // canceló y se volvió a activar.
+      `SELECT COALESCE(
+                NULLIF(SUM(CASE WHEN reason IN ('reserved', 'consumed') THEN ABS(delta) ELSE 0 END), 0),
+                SUM(CASE WHEN reason = 'refunded' THEN ABS(delta) ELSE 0 END),
+                0) AS total
        FROM creditTransactions
        WHERE appointmentId = ? AND reason IN ('reserved', 'consumed', 'refunded')`,
       [appointmentId]

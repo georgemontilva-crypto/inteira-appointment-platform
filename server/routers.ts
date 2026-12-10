@@ -2347,8 +2347,8 @@ export const appRouter = router({
              LEFT JOIN \`professionalEarnings\` pe ON pe.appointmentId = a.id
              WHERE a.professionalId = ? ${dateFilter}
              ORDER BY a.appointmentDate DESC
-             LIMIT ?`,
-            [input.professionalId, ...dateParams, input.limit],
+             LIMIT ${Math.trunc(Number(input.limit) || 100)}`,
+            [input.professionalId, ...dateParams],
             (err: any, results: any) => {
               if (err) reject(err);
               else resolve(Array.isArray(results) ? results : []);
@@ -2470,12 +2470,24 @@ export const appRouter = router({
         const dbInst = await db.getDb();
         if (!dbInst) return [];
         const client = (dbInst as any).$client;
-        const like = input.search ? `%${input.search}%` : null;
+        // El filtro se arma solo con lo que viene. Con "? IS NULL OR …" y
+        // "LIMIT ?" la consulta preparada fallaba ("Incorrect arguments to
+        // mysqld_stmt_execute") y la lista de citas salía siempre vacía.
+        const where: string[] = [];
+        const params: any[] = [];
+        if (input.search?.trim()) {
+          const like = `%${input.search.trim()}%`;
+          where.push("(u.name LIKE ? OR u.email LIKE ? OR pu.name LIKE ? OR pu.email LIKE ?)");
+          params.push(like, like, like, like);
+        }
+        if (input.status) { where.push("a.status = ?"); params.push(input.status); }
+        if (input.dateFrom) { where.push("a.appointmentDate >= ?"); params.push(input.dateFrom); }
+        if (input.dateTo) { where.push("a.appointmentDate <= ?"); params.push(`${input.dateTo} 23:59:59`.slice(0, 19)); }
         return new Promise<any[]>((resolve) => {
           client.execute(
             `SELECT
                a.id, a.userId, a.professionalId, a.appointmentDate, a.durationMinutes,
-               a.status, a.videoCallLink, a.videoCallType, a.cancellationReason, a.createdAt,
+               a.status, a.attendanceOutcome, a.videoCallLink, a.videoCallType, a.cancellationReason, a.createdAt,
                COALESCE(NULLIF(TRIM(u.name),''), SUBSTRING_INDEX(u.email,'@',1), CONCAT('User#',a.userId)) AS userName,
                u.email AS userEmail,
                COALESCE(NULLIF(TRIM(pu.name),''), SUBSTRING_INDEX(pu.email,'@',1), CONCAT('Pro#',a.professionalId)) AS professionalName,
@@ -2485,19 +2497,10 @@ export const appRouter = router({
              LEFT JOIN professionals prof ON a.professionalId = prof.id
              LEFT JOIN users pu    ON prof.userId = pu.id
              LEFT JOIN specialties s ON a.specialtyId = s.id
-             WHERE (? IS NULL OR u.name LIKE ? OR u.email LIKE ? OR pu.name LIKE ? OR pu.email LIKE ?)
-               AND (? IS NULL OR a.status = ?)
-               AND (? IS NULL OR a.appointmentDate >= ?)
-               AND (? IS NULL OR a.appointmentDate <= ?)
+             ${where.length ? "WHERE " + where.join(" AND ") : ""}
              ORDER BY a.appointmentDate DESC
-             LIMIT ?`,
-            [
-              like, like, like, like, like,
-              input.status || null, input.status || null,
-              input.dateFrom || null, input.dateFrom || null,
-              input.dateTo || null, input.dateTo || null,
-              input.limit,
-            ],
+             LIMIT ${Math.trunc(input.limit)}`,
+            params,
             (err: any, rows: any) => {
               if (err) { console.error("[searchAppointments]", err?.message); resolve([]); }
               else resolve(Array.isArray(rows) ? rows : []);
@@ -2506,6 +2509,13 @@ export const appRouter = router({
         });
       }),
 
+    /**
+     * Reactivar una cita cancelada. Solo si aún no ha pasado y el horario
+     * sigue libre, y volviendo a apartar los créditos del cliente: antes solo
+     * cambiaba el estado, así que la cita quedaba "agendada" sin créditos, sin
+     * sala (se borra al cancelar) y, si ya había pasado, el control de
+     * asistencia la cerraba como inasistencia con sus cargos.
+     */
     reactivateAppointment: protectedProcedure
       .input(z.object({ appointmentId: z.number() }))
       .mutation(async ({ ctx, input }) => {
@@ -2513,13 +2523,86 @@ export const appRouter = router({
         const dbInstance = await db.getDb();
         if (!dbInstance) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
         const client = (dbInstance as any).$client;
-        await new Promise<void>((resolve, reject) => {
-          client.execute(
-            "UPDATE appointments SET status = 'scheduled', updatedAt = NOW() WHERE id = ?",
-            [input.appointmentId],
-            (err: any) => { if (err) reject(err); else resolve(); }
+        const run = (sql: string, params: any[] = []) =>
+          new Promise<any>((resolve, reject) => {
+            client.execute(sql, params, (err: any, r: any) => (err ? reject(err) : resolve(r)));
+          });
+
+        const cita: any = await db.getAppointmentById(input.appointmentId);
+        if (!cita) throw new TRPCError({ code: "NOT_FOUND", message: "Cita no encontrada" });
+        if (cita.status !== "canceled") {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Solo se puede reactivar una cita cancelada." });
+        }
+        const inicio = new Date(cita.appointmentDate);
+        if (inicio.getTime() <= Date.now()) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Esta cita ya pasó; no se puede reactivar. Agenda una nueva." });
+        }
+
+        const { reserveCredits, getAppointmentBilling } = await import("./credits");
+        const costo = (await getAppointmentBilling(cita.id)).credits;
+
+        // 1. Recuperar el horario (el índice único impide dos citas activas a la misma hora).
+        try {
+          const r = await run(
+            `UPDATE appointments
+                SET status = 'scheduled', slotLiberado = 0, canceledAt = NULL, canceledBy = NULL,
+                    cancellationReason = NULL, penaltyAmount = 0, penaltyType = 'none',
+                    attendanceOutcome = NULL, attendanceDecidedAt = NULL, attendanceNote = NULL,
+                    userJoinedAt = NULL, professionalJoinedAt = NULL, updatedAt = NOW()
+              WHERE id = ? AND status = 'canceled'`,
+            [cita.id]
           );
-        });
+          if (Number(r?.affectedRows ?? 0) === 0) return { success: true };
+        } catch (e: any) {
+          if (/Duplicate/i.test(String(e?.message ?? ""))) {
+            throw new TRPCError({ code: "CONFLICT", message: "Ese horario ya fue apartado por otra persona." });
+          }
+          throw e;
+        }
+        const deshacer = (motivo: string) =>
+          run("UPDATE appointments SET status = 'canceled', slotLiberado = id, canceledBy = 'admin', canceledAt = NOW(), cancellationReason = ? WHERE id = ?", [motivo, cita.id]).catch(() => {});
+
+        // 2. Volver a apartar los créditos del cliente.
+        const reserva = await reserveCredits(cita.userId, costo, cita.id, "Cita reactivada");
+        if (!reserva.success) {
+          await deshacer("No se pudo reactivar: créditos insuficientes");
+          throw new TRPCError({ code: "BAD_REQUEST", message: `El cliente no tiene los ${costo} créditos que cuesta esta cita.` });
+        }
+
+        // 3. Sala nueva (la anterior se cerró al cancelar).
+        if (cita.modality !== "in_person") {
+          try {
+            const { generateVideoCallLink } = await import("./videocall");
+            const profesional = await db.getProfessionalById(cita.professionalId);
+            const [cliente, asesorUser] = await Promise.all([
+              db.getUserById(cita.userId),
+              profesional ? db.getUserById(profesional.userId) : Promise.resolve(null),
+            ]);
+            const fin = new Date(inicio.getTime() + (cita.durationMinutes ?? 60) * 60000);
+            const sala = await generateVideoCallLink(cita.id, inicio, fin, {
+              userId: cita.userId,
+              userName: cliente?.name ?? "Paciente",
+              professionalId: cita.professionalId,
+              professionalName: asesorUser?.name ?? "Profesional",
+            });
+            await run(
+              "UPDATE appointments SET videoCallLink = ?, videoCallId = ?, videoCallUrlUser = ?, videoCallUrlProfessional = ? WHERE id = ?",
+              [sala.url, sala.roomName, sala.userUrl, sala.professionalUrl, cita.id]
+            );
+          } catch (e: any) {
+            const { refundCredits } = await import("./credits");
+            await refundCredits(cita.userId, cita.id, "no se pudo reactivar").catch(() => {});
+            await deshacer("No se pudo reactivar: no se creó la videollamada");
+            throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "No se pudo crear la videollamada. La cita sigue cancelada y no se cobró nada." });
+          }
+        }
+
+        const { createNotification } = await import("./notifications");
+        createNotification({
+          userId: cita.userId, type: "appointment_confirmed", title: "📅 Cita reactivada",
+          message: "El equipo de Inteira reactivó tu cita. Tus créditos quedaron apartados de nuevo.",
+          link: "/citas", audience: "all",
+        }).catch(() => {});
         return { success: true };
       }),
 

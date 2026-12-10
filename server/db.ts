@@ -1167,7 +1167,10 @@ export async function getUserAppointments(userId: number) {
          -- Lo que de verdad costó la cita. La duración no sirve para saberlo:
          -- básica y premium duran las dos 60 minutos, así que calcularlo por
          -- duración mostraba 350 en todas.
-         (SELECT SUM(ABS(ct.delta)) FROM creditTransactions ct
+         (SELECT COALESCE(
+                   NULLIF(SUM(CASE WHEN ct.reason IN ('reserved', 'consumed') THEN ABS(ct.delta) ELSE 0 END), 0),
+                   SUM(CASE WHEN ct.reason = 'refunded' THEN ABS(ct.delta) ELSE 0 END))
+            FROM creditTransactions ct
            WHERE ct.appointmentId = a.id AND ct.reason IN ('reserved', 'consumed', 'refunded')) AS creditsUsed,
          a.attendanceOutcome, a.canceledBy, a.penaltyAmount, a.penaltyType,
          CASE WHEN r.id IS NOT NULL THEN 1 ELSE 0 END AS hasReview
@@ -1373,7 +1376,12 @@ export async function getAdminMetrics() {
     const [r4] = await query("SELECT COUNT(*) as appointmentsToday FROM appointments WHERE appointmentDate >= ? AND status != ?", [todayStart, 'canceled']);
     const [r5] = await query("SELECT COUNT(*) as appointmentsMonth FROM appointments WHERE appointmentDate >= ? AND status != ?", [monthStart, 'canceled']);
     const [r6] = await query("SELECT COUNT(*) as completedMonth FROM appointments WHERE appointmentDate >= ? AND status = ?", [monthStart, 'completed']);
-    const [r7] = await query("SELECT COUNT(*) as activeSubscriptions FROM userSubscriptions WHERE status = ?", ['active']);
+    // Membresías vigentes: personas con créditos de plan sin vencer. La tabla
+    // userSubscriptions ya no la llenan las compras y esto marcaba siempre 0.
+    const [r7] = await query(
+      "SELECT COUNT(DISTINCT userId) as activeSubscriptions FROM creditBatches WHERE source IN ('plan_basic','plan_pro') AND expiredEarly = 0 AND remaining > 0 AND expiresAt > NOW() AND ? = ?",
+      [1, 1]
+    );
 
     return {
       totalUsers: Number(r1?.totalUsers) || 0,

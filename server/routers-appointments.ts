@@ -86,7 +86,10 @@ async function getAppointmentCreditCost(appointmentId: number): Promise<number> 
   const client = (dbInst as any).$client;
   return new Promise<number>((resolve) => {
     client.execute(
-      `SELECT COALESCE(SUM(ABS(delta)), 0) as total
+      `SELECT COALESCE(
+                NULLIF(SUM(CASE WHEN reason IN ('reserved', 'consumed') THEN ABS(delta) ELSE 0 END), 0),
+                SUM(CASE WHEN reason = 'refunded' THEN ABS(delta) ELSE 0 END),
+                0) as total
        FROM creditTransactions
        WHERE appointmentId = ? AND reason IN ('reserved', 'consumed', 'refunded')`,
       [appointmentId],
