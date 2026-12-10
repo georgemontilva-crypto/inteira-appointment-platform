@@ -13,7 +13,7 @@ import { createContext } from "./context";
 import { serveStatic, setupVite } from "./vite";
 import { expireTimedOutBatches } from "../credits";
 import { retryPendingPayments } from "../paymentProcessor";
-import { storagePut } from "../storage";
+import { publicMediaUrl, storagePut } from "../storage";
 import { loadStorageSwitch } from "../storageMigration";
 import { ensurePrivateFilesTable, migrateLegacyDocuments, registerPrivateFileRoutes, relocatePrivateFiles, savePrivateFile, sniffMime } from "../privateFiles";
 import { runAttendanceCron } from "../attendanceCron";
@@ -1174,10 +1174,10 @@ async function runStartupMigrations() {
       client.execute(
         `INSERT INTO eventBanners (imageUrl, title, position, isActive)
          SELECT * FROM (
-           SELECT 'https://pub-cc4c932d49594db4a582c5a9a78363f7.r2.dev/imagenes%20carrusel/Eventos-1.webp' AS imageUrl,
+           SELECT '/media/imagenes%20carrusel/Eventos-1.webp' AS imageUrl,
                   'Eventos' AS title, 0 AS position, 1 AS isActive
            UNION ALL
-           SELECT 'https://pub-cc4c932d49594db4a582c5a9a78363f7.r2.dev/imagenes%20carrusel/Interfaz-Inteira.webp',
+           SELECT '/media/imagenes%20carrusel/Interfaz-Inteira.webp',
                   'Interfaz Inteira', 1, 1
          ) AS tmp
          WHERE NOT EXISTS (SELECT 1 FROM eventBanners LIMIT 1)`,
@@ -1246,6 +1246,20 @@ async function startServer() {
   app.use("/api/auth/email", emailAuthRouter);
 
   registerPrivateFileRoutes(app);
+
+  // Imágenes fijas del sitio: /media/<ruta> lleva al archivo en el
+  // almacenamiento en uso. Solo rutas de archivo simples; nada de saltos de
+  // carpeta ni direcciones completas.
+  app.get("/media/*", (req, res) => {
+    const key = String((req.params as any)[0] ?? "");
+    if (!key || key.length > 300 || key.includes("..") || key.startsWith("/") || /[\\\u0000-\u001f]/.test(key) || key.startsWith("private/")) {
+      return res.status(404).end();
+    }
+    const destino = publicMediaUrl(key);
+    if (!destino) return res.status(404).end();
+    res.setHeader("Cache-Control", "public, max-age=3600");
+    return res.redirect(302, destino);
+  });
 
   // ─── File upload: professional profile photo / documents ────────────────────
   app.post("/api/upload/professional-photo", async (req, res) => {

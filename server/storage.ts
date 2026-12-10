@@ -190,3 +190,15 @@ export async function storageReadPublic(key: string): Promise<{ data: Buffer; co
 export async function storageDeletePublic(key: string): Promise<void> {
   await getR2Client().send(new DeleteObjectCommand({ Bucket: publicBucket(), Key: key }));
 }
+
+/**
+ * Dirección pública de un archivo en el almacenamiento que esté en uso: el
+ * actual o, tras la mudanza, el nuevo. Las imágenes fijas del sitio (logo,
+ * carrusel, portada) se piden por /media/<ruta> y el servidor las manda aquí,
+ * así ninguna dirección de bucket queda escrita en el código.
+ */
+export function publicMediaUrl(key: string): string | null {
+  const { publicUrl } = activePublicStore();
+  if (!publicUrl) return null;
+  return `${publicUrl}/${key.split("/").map(encodeURIComponent).join("/")}`;
+}

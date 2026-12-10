@@ -133,7 +133,7 @@ function RootRedirect() {
 
   if (loading || !isAuthenticated) return (
     <div className="flex items-center justify-center h-screen">
-      <img src="https://pub-cc4c932d49594db4a582c5a9a78363f7.r2.dev/imagenes%20carrusel/Inteira-Verde-1.webp" className="h-10 animate-pulse" />
+      <img src="/media/imagenes%20carrusel/Inteira-Verde-1.webp" className="h-10 animate-pulse" />
     </div>
   );
 

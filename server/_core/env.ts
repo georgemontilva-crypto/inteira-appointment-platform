@@ -12,6 +12,8 @@ export const ENV = {
   r2SecretAccessKey: process.env.R2_SECRET_ACCESS_KEY ?? "",
   r2BucketName: process.env.R2_BUCKET_NAME ?? "inteira-media",
   r2PublicUrl: process.env.R2_PUBLIC_URL ?? "",
+  // Dirección del sitio para enlaces e imágenes en los correos.
+  appUrl: (process.env.APP_URL ?? "https://inteira.app").replace(/\/+$/, ""),
   // Bucket SIN acceso público para documentos de identidad y comprobantes.
   // Si no se define, se usa el mismo bucket con claves que nunca salen del servidor.
   r2PrivateBucketName: process.env.R2_PRIVATE_BUCKET_NAME ?? "",

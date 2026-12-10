@@ -69,17 +69,17 @@ const homeSpecialtyBg: Record<string, string> = {
 };
 
 const FALLBACK_BANNERS = [
-  { imageUrl: "https://pub-cc4c932d49594db4a582c5a9a78363f7.r2.dev/imagenes%20carrusel/Eventos-1.webp", title: null, linkUrl: null },
-  { imageUrl: "https://pub-cc4c932d49594db4a582c5a9a78363f7.r2.dev/imagenes%20carrusel/Interfaz-Inteira.webp", title: null, linkUrl: null },
+  { imageUrl: "/media/imagenes%20carrusel/Eventos-1.webp", title: null, linkUrl: null },
+  { imageUrl: "/media/imagenes%20carrusel/Interfaz-Inteira.webp", title: null, linkUrl: null },
 ];
 
 const CAROUSEL_ITEMS = [
-  { name: "Emprendimiento", image: "https://pub-cc4c932d49594db4a582c5a9a78363f7.r2.dev/imagenes%20carrusel/asesorias_Emprendimiento.webp", specialtyNames: ["Emprendimiento", "Coach Deportivo"] },
-  { name: "Finanzas", image: "https://pub-cc4c932d49594db4a582c5a9a78363f7.r2.dev/imagenes%20carrusel/asesorias_Finanzas.webp", specialtyNames: ["Asesor Financiero", "Mercadotecnia"] },
-  { name: "Idiomas", image: "https://pub-cc4c932d49594db4a582c5a9a78363f7.r2.dev/imagenes%20carrusel/asesorias_Idiomas.webp", specialtyNames: ["Inglés", "Ingles", "Francés", "Lenguaje de Señas", "Oratoria"] },
-  { name: "Imagen Personal", image: "https://pub-cc4c932d49594db4a582c5a9a78363f7.r2.dev/imagenes%20carrusel/asesorias_Imagen-Personal.webp", specialtyNames: ["Asesor de Imagen", "Maquillaje"] },
-  { name: "Psicología", image: "https://pub-cc4c932d49594db4a582c5a9a78363f7.r2.dev/imagenes%20carrusel/asesorias_Psicologia.webp", specialtyNames: ["Psicología", "Mindfulness y meditación", "Desarrollo Personal"] },
-  { name: "Vocación", image: "https://pub-cc4c932d49594db4a582c5a9a78363f7.r2.dev/imagenes%20carrusel/asesorias_Vocacion.webp", specialtyNames: ["Coaching de vida", "Orientación vocacional", "Guía Motivacional"] },
+  { name: "Emprendimiento", image: "/media/imagenes%20carrusel/asesorias_Emprendimiento.webp", specialtyNames: ["Emprendimiento", "Coach Deportivo"] },
+  { name: "Finanzas", image: "/media/imagenes%20carrusel/asesorias_Finanzas.webp", specialtyNames: ["Asesor Financiero", "Mercadotecnia"] },
+  { name: "Idiomas", image: "/media/imagenes%20carrusel/asesorias_Idiomas.webp", specialtyNames: ["Inglés", "Ingles", "Francés", "Lenguaje de Señas", "Oratoria"] },
+  { name: "Imagen Personal", image: "/media/imagenes%20carrusel/asesorias_Imagen-Personal.webp", specialtyNames: ["Asesor de Imagen", "Maquillaje"] },
+  { name: "Psicología", image: "/media/imagenes%20carrusel/asesorias_Psicologia.webp", specialtyNames: ["Psicología", "Mindfulness y meditación", "Desarrollo Personal"] },
+  { name: "Vocación", image: "/media/imagenes%20carrusel/asesorias_Vocacion.webp", specialtyNames: ["Coaching de vida", "Orientación vocacional", "Guía Motivacional"] },
 ];
 
 const stats = [
@@ -109,7 +109,7 @@ export default function Home() {
   const { data: bannersData } = trpc.public.getBanners.useQuery();
   const eventBanners = (bannersData && bannersData.length > 0) ? bannersData : FALLBACK_BANNERS;
   const { data: siteConfig } = trpc.public.getSiteConfig.useQuery({ keys: ["home_hero_banner_url"] });
-  const heroImageUrl = siteConfig?.home_hero_banner_url || "https://pub-cc4c932d49594db4a582c5a9a78363f7.r2.dev/imagenes%20carrusel/banner_Mesa%20de%20trabajo%201.jpg";
+  const heroImageUrl = siteConfig?.home_hero_banner_url || "/media/imagenes%20carrusel/banner_Mesa%20de%20trabajo%201.jpg";
   const { data: homeCarouselData } = trpc.public.getHomeCarousel.useQuery();
   const dynCarousel = (homeCarouselData && homeCarouselData.length > 0)
     ? homeCarouselData.map((item) => ({ name: item.title, image: item.imageUrl, link: item.link }))
@@ -309,7 +309,7 @@ export default function Home() {
           <h2 className="text-xl md:text-2xl font-medium text-gray-900 mb-6">La forma más simple de conectar con expertos</h2>
           <div className="grid grid-cols-1 md:grid-cols-[1.3fr_1fr] gap-3">
             <div className="rounded-2xl relative overflow-hidden min-h-[280px]"
-              style={{ backgroundImage: `url(https://pub-cc4c932d49594db4a582c5a9a78363f7.r2.dev/imagenes%20carrusel/full-shot-young-woman-undergoing-therapy.jpg)`, backgroundSize: "cover", backgroundPosition: "top" }}>
+              style={{ backgroundImage: `url(/media/imagenes%20carrusel/full-shot-young-woman-undergoing-therapy.jpg)`, backgroundSize: "cover", backgroundPosition: "top" }}>
               <div className="absolute inset-0 bg-gradient-to-t from-[#0c1a0e]/90 to-transparent" />
               <div className="absolute bottom-5 left-5 right-5">
                 <h3 className="text-white font-medium text-base mb-1">Busca y elige con confianza</h3>

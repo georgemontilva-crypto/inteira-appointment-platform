@@ -238,7 +238,7 @@ export function registerOAuthRoutes(app: Express) {
 <head><meta charset="UTF-8"><title>Iniciando sesión...</title></head>
 <body style="font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;background:#f9fafb;">
   <div style="text-align:center;">
-    <img src="https://pub-cc4c932d49594db4a582c5a9a78363f7.r2.dev/imagenes%20carrusel/Inteira-Verde-1.webp" style="height:40px;margin-bottom:16px;" />
+    <img src="/media/imagenes%20carrusel/Inteira-Verde-1.webp" style="height:40px;margin-bottom:16px;" />
     <p style="color:#6b7280;font-size:14px;">Iniciando sesión...</p>
   </div>
   <script>

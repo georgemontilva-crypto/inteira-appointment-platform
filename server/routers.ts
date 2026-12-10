@@ -3753,12 +3753,12 @@ export const appRouter = router({
         });
         if (count === 0) {
           const seeds = [
-            { title: "Emprendimiento", imageUrl: "https://pub-cc4c932d49594db4a582c5a9a78363f7.r2.dev/imagenes%20carrusel/asesorias_Emprendimiento.webp" },
-            { title: "Finanzas", imageUrl: "https://pub-cc4c932d49594db4a582c5a9a78363f7.r2.dev/imagenes%20carrusel/asesorias_Finanzas.webp" },
-            { title: "Idiomas", imageUrl: "https://pub-cc4c932d49594db4a582c5a9a78363f7.r2.dev/imagenes%20carrusel/asesorias_Idiomas.webp" },
-            { title: "Imagen Personal", imageUrl: "https://pub-cc4c932d49594db4a582c5a9a78363f7.r2.dev/imagenes%20carrusel/asesorias_Imagen-Personal.webp" },
-            { title: "Psicología", imageUrl: "https://pub-cc4c932d49594db4a582c5a9a78363f7.r2.dev/imagenes%20carrusel/asesorias_Psicologia.webp" },
-            { title: "Vocación", imageUrl: "https://pub-cc4c932d49594db4a582c5a9a78363f7.r2.dev/imagenes%20carrusel/asesorias_Vocacion.webp" },
+            { title: "Emprendimiento", imageUrl: "/media/imagenes%20carrusel/asesorias_Emprendimiento.webp" },
+            { title: "Finanzas", imageUrl: "/media/imagenes%20carrusel/asesorias_Finanzas.webp" },
+            { title: "Idiomas", imageUrl: "/media/imagenes%20carrusel/asesorias_Idiomas.webp" },
+            { title: "Imagen Personal", imageUrl: "/media/imagenes%20carrusel/asesorias_Imagen-Personal.webp" },
+            { title: "Psicología", imageUrl: "/media/imagenes%20carrusel/asesorias_Psicologia.webp" },
+            { title: "Vocación", imageUrl: "/media/imagenes%20carrusel/asesorias_Vocacion.webp" },
           ];
           for (let i = 0; i < seeds.length; i++) {
             await new Promise<void>((resolve) => {

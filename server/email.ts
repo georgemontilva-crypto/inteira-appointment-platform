@@ -47,6 +47,7 @@ async function logEmail(data: EmailData, status: "sent" | "failed", errorMessage
 
 const RESEND_API_KEY = process.env.RESEND_API_KEY;
 const FROM_EMAIL = process.env.FROM_EMAIL || "noreply@inteira.mx";
+const ENV_APP_URL = (process.env.APP_URL ?? "https://inteira.app").replace(/\/+$/, "");
 
 async function sendEmail(data: EmailData): Promise<boolean> {
   if (!RESEND_API_KEY) {
@@ -93,7 +94,7 @@ async function sendEmail(data: EmailData): Promise<boolean> {
 }
 
 // Email templates
-function baseTemplate(content: string): string {
+export function baseTemplate(content: string): string {
   return `
     <!DOCTYPE html>
     <html>
@@ -122,7 +123,7 @@ function baseTemplate(content: string): string {
       <div style="padding: 24px;">
         <div class="container">
           <div class="header">
-            <img src="https://pub-cc4c932d49594db4a582c5a9a78363f7.r2.dev/logo-11.png" alt="Inteira" style="height:38px; width:auto; object-fit:contain;">
+            <img src="${ENV_APP_URL}/media/logo-11.png" alt="Inteira" style="height:38px; width:auto; object-fit:contain;">
           </div>
           <div class="body">
             ${content}
