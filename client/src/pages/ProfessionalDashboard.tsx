@@ -34,8 +34,10 @@ const statusColors: Record<string, string> = {
   in_progress: "bg-green-100 text-green-700 border-green-200",
   confirmed: "bg-green-100 text-green-700 border-green-200",
   completed: "bg-gray-100 text-gray-600 border-gray-200",
+  canceled: "bg-red-100 text-red-700 border-red-200",
   cancelled: "bg-red-100 text-red-700 border-red-200",
-  no_show: "bg-orange-100 text-orange-700 border-orange-200",
+  "no-show": "bg-orange-100 text-orange-700 border-orange-200",
+  pending_review: "bg-amber-100 text-amber-700 border-amber-200",
 };
 
 const statusLabels: Record<string, string> = {
@@ -43,8 +45,10 @@ const statusLabels: Record<string, string> = {
   in_progress: "En curso",
   confirmed: "Confirmada",
   completed: "Completada",
+  canceled: "Cancelada",
   cancelled: "Cancelada",
-  no_show: "No se presentó",
+  "no-show": "No se presentó",
+  pending_review: "En revisión",
 };
 
 /** Estado legible de una fila del historial de ganancias. */
@@ -549,8 +553,12 @@ export default function ProfessionalDashboard() {
     !a.checkedInAt &&
     a.status === "pending_review" &&
     Date.now() - parseLocalDate(a.appointmentDate).getTime() < 24 * 3_600_000;
+  // La más cercana primero: el servidor las manda de la más lejana a la más
+  // cercana, y el resumen mostraba como "próxima sesión" la de más adelante.
   const upcomingAppointments =
-    appointments?.filter((a) => a.status === "scheduled" || a.status === "in_progress" || esperandoCodigo(a)) ?? [];
+    (appointments?.filter((a) => a.status === "scheduled" || a.status === "in_progress" || esperandoCodigo(a)) ?? [])
+      .slice()
+      .sort((a, b) => parseLocalDate(a.appointmentDate).getTime() - parseLocalDate(b.appointmentDate).getTime());
   const pastAppointments =
     appointments?.filter((a) => a.status !== "scheduled" && a.status !== "in_progress" && !esperandoCodigo(a)) ?? [];
 
@@ -607,12 +615,12 @@ export default function ProfessionalDashboard() {
             <div className="flex items-center gap-2 flex-wrap">
               <h2 className="font-bold text-foreground truncate">{user?.name ?? "Profesional"}</h2>
               <span className="text-[10px] px-2 py-0.5 rounded-full bg-primary/10 text-primary font-medium flex-shrink-0">
-                Tier {profile.tier === "pro" ? "Pro" : "Básico"}
+                {profile.tier === "pro" ? "Especialista Pro" : "Especialista Básico"}
               </span>
-              {reviews && reviews.length > 0 && (
-                <span className="flex items-center gap-0.5 text-xs text-amber-500 flex-shrink-0">
+              {Number(profile.totalReviews ?? 0) > 0 && (
+                <span className="flex items-center gap-0.5 text-xs text-amber-600 flex-shrink-0">
                   <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
-                  {(reviews.reduce((s: number, r: any) => s + r.rating, 0) / reviews.length).toFixed(1)}
+                  {Number(profile.averageRating ?? 0).toFixed(1)}
                 </span>
               )}
             </div>
@@ -620,17 +628,17 @@ export default function ProfessionalDashboard() {
           </div>
         </div>
         {/* 4 métricas en scroll horizontal */}
-        <div className="flex gap-2 overflow-x-auto pb-0.5" style={{ scrollbarWidth: "none" }}>
+        <div className="grid grid-cols-4 gap-2">
           {[
             { Icon: Wallet, label: "Balance", value: `$${wallet?.wallet?.balance ? parseFloat(String(wallet.wallet.balance)).toFixed(0) : "0"}`, color: "text-emerald-600", bg: "bg-emerald-50" },
             { Icon: CheckCircle2, label: "Completadas", value: String(appointments?.filter((a: any) => a.status === "completed" || a.status === "no-show" || a.status === "pending_review").length ?? 0), color: "text-blue-600", bg: "bg-blue-50" },
-            { Icon: Star, label: "Calificación", value: reviews && reviews.length > 0 ? (reviews.reduce((s: number, r: any) => s + r.rating, 0) / reviews.length).toFixed(1) : "—", color: "text-amber-500", bg: "bg-amber-50" },
+            { Icon: Star, label: "Valoración", value: Number(profile.totalReviews ?? 0) > 0 ? Number(profile.averageRating ?? 0).toFixed(1) : "—", color: "text-amber-600", bg: "bg-amber-50" },
             { Icon: Calendar, label: "Próximas", value: String(appointments?.filter((a: any) => a.status === "scheduled").length ?? 0), color: "text-primary", bg: "bg-primary/10" },
           ].map(({ Icon, label, value, color, bg }) => (
-            <div key={label} className={`flex-shrink-0 ${bg} rounded-xl px-3 py-2 min-w-[90px]`}>
+            <div key={label} className={`${bg} rounded-xl px-2 py-2 min-w-0`}>
               <Icon className={`w-3.5 h-3.5 ${color} mb-1`} />
               <p className={`text-base font-bold leading-none ${color}`}>{value}</p>
-              <p className="text-[10px] text-muted-foreground mt-0.5">{label}</p>
+              <p className="text-[9.5px] sm:text-[10px] tracking-tight text-muted-foreground mt-0.5 whitespace-nowrap">{label}</p>
             </div>
           ))}
         </div>
@@ -927,9 +935,10 @@ export default function ProfessionalDashboard() {
                           {apt.status === "scheduled" && startDate.getTime() > Date.now() && (
                             <div className="mt-2 pl-[52px]">
                               <button
-                                className="text-xs text-red-600 hover:text-red-700 underline underline-offset-2"
+                                className="inline-flex items-center gap-1 h-8 px-3 rounded-lg border border-red-200 text-xs font-medium text-red-600 hover:bg-red-50 transition-colors"
                                 onClick={() => setCancelTarget(apt)}
                               >
+                                <XCircle className="w-3.5 h-3.5" />
                                 Cancelar cita
                               </button>
                             </div>
@@ -1021,7 +1030,7 @@ export default function ProfessionalDashboard() {
                       const startDate = parseLocalDate(apt.appointmentDate);
                       const endTime = new Date(startDate);
                       endTime.setMinutes(endTime.getMinutes() + (apt.durationMinutes ?? 55));
-                      const isPremium = (apt.durationMinutes ?? 55) >= 60;
+                      const isPremium = profile.tier === "pro";
 
                       const isRecent24h = Date.now() - parseLocalDate(apt.appointmentDate).getTime() < 24 * 60 * 60 * 1000;
                       return (
@@ -1577,7 +1586,7 @@ export default function ProfessionalDashboard() {
                 </p>
               </div>
               <div className="text-right">
-                <p className="text-3xl font-bold text-primary">{profile.averageRating ?? "—"}</p>
+                <p className="text-3xl font-bold text-primary">{Number(profile.totalReviews ?? 0) > 0 ? Number(profile.averageRating ?? 0).toFixed(1) : "—"}</p>
                 <div className="flex items-center gap-0.5 justify-end mt-1">
                   {[1, 2, 3, 4, 5].map((star) => (
                     <Star
@@ -1601,19 +1610,9 @@ export default function ProfessionalDashboard() {
                 </CardContent>
               </Card>
             ) : (
-              <div style={{
-                display: 'flex',
-                gap: '12px',
-                overflowX: 'auto',
-                paddingBottom: '8px',
-                scrollbarWidth: 'none',
-              }}
-              className="scrollbar-none"
-              >
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {myReviews.map((review) => (
                   <div key={review.id} style={{
-                    minWidth: '220px',
-                    maxWidth: '220px',
                     background: '#fff',
                     borderRadius: '12px',
                     border: '1px solid rgba(96,117,98,0.12)',
@@ -1704,15 +1703,15 @@ export default function ProfessionalDashboard() {
             <h2 className="text-xl font-bold" style={{ fontFamily: "Poppins, sans-serif" }}>Mis ganancias</h2>
 
             {/* Wallet summary */}
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-3 gap-2 sm:gap-3">
               {[
-                { label: "Balance disponible", value: `$${balance.toFixed(2)} MXN`, highlight: true },
-                { label: "Total ganado", value: `$${parseFloat((wallet as any)?.wallet?.totalEarned ?? "0").toFixed(2)} MXN`, highlight: false },
-                { label: "Total retirado", value: `$${parseFloat((wallet as any)?.wallet?.totalWithdrawn ?? "0").toFixed(2)} MXN`, highlight: false },
+                { label: "Disponible", value: pesos(balance), highlight: true },
+                { label: "Total ganado", value: pesos(parseFloat((wallet as any)?.wallet?.totalEarned ?? "0")), highlight: false },
+                { label: "Total cobrado", value: pesos(parseFloat((wallet as any)?.wallet?.totalWithdrawn ?? "0")), highlight: false },
               ].map(({ label, value, highlight }) => (
-                <div key={label} className="rounded-2xl border border-[rgba(96,117,98,0.15)] bg-white p-4">
-                  <p className="text-xs text-[#93A295] mb-1">{label}</p>
-                  <p className={`text-lg font-bold ${highlight ? "text-[#4ade80]" : "text-[#2d3a2e]"}`}>{value}</p>
+                <div key={label} className="rounded-2xl border border-[rgba(96,117,98,0.15)] bg-white p-3 sm:p-4 min-w-0">
+                  <p className="text-[11px] sm:text-xs text-[#6b7a6d] mb-1 leading-tight">{label}</p>
+                  <p className={`text-sm sm:text-lg font-bold break-words ${highlight ? "text-[#2f7d4f]" : "text-[#2d3a2e]"}`}>{value}</p>
                 </div>
               ))}
             </div>
@@ -1832,20 +1831,17 @@ export default function ProfessionalDashboard() {
                 <div className="divide-y divide-[rgba(96,117,98,0.08)]">
                   {(earningsHistory as any[]).map((e) => (
                     <div key={e.id} className="flex items-center justify-between px-4 py-3">
-                      <div>
-                        <p className="text-sm font-medium text-[#2d3a2e]">
-                          Cita #{e.appointmentId}
-                          <span className="ml-2 text-[10px] font-semibold rounded-full px-1.5 py-0.5 bg-[#f0f4f0] text-[#607562] align-middle">
-                            {estadoGanancia(e)}
-                          </span>
-                        </p>
-                        <p className="text-xs text-[#93A295]">{e.appointmentDate ? format(parseLocalDate(e.appointmentDate), "d MMM yyyy 'a las' HH:mm", { locale: es }) : "—"}</p>
+                      <div className="min-w-0 pr-3">
+                        <p className="text-sm font-medium text-[#2d3a2e]">Cita #{e.appointmentId}</p>
+                        <p className="text-xs text-[#6b7a6d]">{e.appointmentDate ? format(parseLocalDate(e.appointmentDate), "d MMM yyyy · HH:mm", { locale: es }) : "—"}</p>
+                        <span className="inline-block mt-1 text-[10px] font-semibold rounded-full px-2 py-0.5 bg-[#f0f4f0] text-[#4d5f4f] whitespace-nowrap">
+                          {estadoGanancia(e)}
+                        </span>
                       </div>
-                      <div className="text-right">
-                        <p className="text-sm font-bold text-[#607562]">+${parseFloat(e.netAmount).toFixed(2)} MXN</p>
-                        <p className="text-xs text-[#93A295]">
-                          Precio ${parseFloat(e.grossAmount ?? "0").toFixed(2)} · comisión ${parseFloat(e.commissionAmount).toFixed(2)}
-                        </p>
+                      <div className="text-right flex-shrink-0">
+                        <p className="text-sm font-bold text-[#4d5f4f] whitespace-nowrap">+${parseFloat(e.netAmount).toFixed(2)} MXN</p>
+                        <p className="text-[11px] text-[#6b7a6d] whitespace-nowrap">Precio ${parseFloat(e.grossAmount ?? "0").toFixed(2)}</p>
+                        <p className="text-[11px] text-[#6b7a6d] whitespace-nowrap">Comisión ${parseFloat(e.commissionAmount).toFixed(2)}</p>
                       </div>
                     </div>
                   ))}
