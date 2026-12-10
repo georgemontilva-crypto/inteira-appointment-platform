@@ -330,7 +330,7 @@ export default function UserDashboard() {
   // ── Render ─────────────────────────────────────────────────────────────
   return (
     <DashboardLayout>
-      <div className="bg-white min-h-screen pb-24 md:pb-8">
+      <div className="bg-white min-h-full pb-2 md:pb-8">
         <div className="max-w-7xl mx-auto w-full px-4 pt-5 pb-4 space-y-4">
 
           {/* TOP BAR */}
