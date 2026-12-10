@@ -687,8 +687,9 @@ export default function ProfessionalDashboard() {
         );
       })()}
 
-      {/* Tab bar con scroll horizontal */}
-      <div className="flex overflow-x-auto bg-white rounded-xl border border-[rgba(96,117,98,0.12)] mb-4 -mx-4 md:-mx-6 px-2" style={{ scrollbarWidth: "none" }}>
+      {/* Tira de secciones: solo en escritorio. En el teléfono las secciones
+          están en la barra inferior, y Consultorio y Reseñas en el Resumen. */}
+      <div className="hidden md:flex overflow-x-auto bg-white rounded-xl border border-[rgba(96,117,98,0.12)] mb-4 -mx-4 md:-mx-6 px-2" style={{ scrollbarWidth: "none" }}>
         {([
           { id: "resumen",        label: "Resumen",        Icon: LayoutDashboard },
           { id: "agenda",         label: "Agenda",         Icon: Calendar },
@@ -797,24 +798,25 @@ export default function ProfessionalDashboard() {
               );
             })()}
 
-            {/* 2 accesos rápidos */}
+            {/* Accesos: en el teléfono, las dos secciones que no caben en la
+                barra inferior; en escritorio, las dos más usadas. */}
             <div className="grid grid-cols-2 gap-3">
-              <button
-                onClick={() => { setActiveTab("disponibilidad"); window.location.hash = "disponibilidad"; }}
-                className="flex flex-col items-start gap-2 p-4 bg-white rounded-2xl border border-[rgba(96,117,98,0.12)] hover:bg-[#f0f4f0] transition-colors text-left"
-              >
-                <Clock className="w-5 h-5 text-primary" />
-                <span className="text-sm font-semibold text-foreground">Configurar disponibilidad</span>
-                <span className="text-xs text-muted-foreground">Gestiona tus horarios</span>
-              </button>
-              <button
-                onClick={() => { setActiveTab("ganancias"); window.location.hash = "ganancias"; }}
-                className="flex flex-col items-start gap-2 p-4 bg-white rounded-2xl border border-[rgba(96,117,98,0.12)] hover:bg-[#f0f4f0] transition-colors text-left"
-              >
-                <DollarSign className="w-5 h-5 text-emerald-600" />
-                <span className="text-sm font-semibold text-foreground">Ver ganancias</span>
-                <span className="text-xs text-muted-foreground">Balance y retiros</span>
-              </button>
+              {([
+                { id: "consultorio",    titulo: "Consultorio",                detalle: "Atención presencial",   Icon: Building2,  color: "text-primary",     clase: "flex md:hidden" },
+                { id: "resenas",        titulo: "Reseñas",                    detalle: "Lo que opinan de ti",   Icon: Star,       color: "text-amber-500",   clase: "flex md:hidden" },
+                { id: "disponibilidad", titulo: "Configurar disponibilidad",  detalle: "Gestiona tus horarios", Icon: Clock,      color: "text-primary",     clase: "hidden md:flex" },
+                { id: "ganancias",      titulo: "Ver ganancias",              detalle: "Balance y retiros",     Icon: DollarSign, color: "text-emerald-600", clase: "hidden md:flex" },
+              ] as const).map((a) => (
+                <button
+                  key={a.id}
+                  onClick={() => { setActiveTab(a.id); window.location.hash = a.id; }}
+                  className={`${a.clase} flex-col items-start gap-2 p-4 bg-white rounded-2xl border border-[rgba(96,117,98,0.12)] hover:bg-[#f0f4f0] transition-colors text-left`}
+                >
+                  <a.Icon className={`w-5 h-5 ${a.color}`} />
+                  <span className="text-sm font-semibold text-foreground">{a.titulo}</span>
+                  <span className="text-xs text-muted-foreground">{a.detalle}</span>
+                </button>
+              ))}
             </div>
           </div>
         )}

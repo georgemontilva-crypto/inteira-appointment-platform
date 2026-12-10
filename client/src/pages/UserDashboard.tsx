@@ -1,3 +1,4 @@
+import QuickBook from "@/components/QuickBook";
 import BrandLoader from "@/components/BrandLoader";
 import { creditosPorVencer } from "@/lib/pricing";
 import { useState } from "react";
@@ -524,6 +525,12 @@ export default function UserDashboard() {
               )}
             </div>
 
+            {/* Agendar sin salir del inicio. En el teléfono va justo después de
+                las citas; en escritorio, a lo ancho debajo de las dos columnas. */}
+            <div className="md:col-span-2 md:order-last">
+              <QuickBook />
+            </div>
+
             {/* RIGHT — Explorar especialidades */}
             <div className="bg-white border border-gray-100 rounded-2xl p-4 shadow-sm">
               <div className="flex items-center justify-between mb-3">
@@ -574,27 +581,6 @@ export default function UserDashboard() {
                   ))}
               </div>
             </div>
-          </div>
-
-          {/* CTA */}
-          <div
-            className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 rounded-2xl p-5"
-            style={{ backgroundColor: "#f5f0eb" }}
-          >
-            <div>
-              <p className="text-sm font-bold text-gray-900">¿Listo para tu próxima sesión?</p>
-              <p className="text-xs text-gray-500 mt-0.5">
-                Encuentra el especialista ideal para ti.
-              </p>
-            </div>
-            <Button
-              onClick={() => navigate("/especialidades")}
-              className="text-white flex-shrink-0 border-0 hover:opacity-90 h-11 w-full sm:w-auto"
-              style={{ backgroundColor: "#A7774E" }}
-            >
-              Explorar especialistas
-              <ArrowRight className="w-4 h-4 ml-1.5" />
-            </Button>
           </div>
 
           {/* AD BANNER */}

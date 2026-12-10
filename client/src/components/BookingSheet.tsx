@@ -105,7 +105,7 @@ export function BookingSheet({
       onClick={onClose}
     >
       <div
-        className="bg-background w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl max-h-[88vh] overflow-y-auto"
+        className="bg-background w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl max-h-[88dvh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-5 pt-4 pb-2">
@@ -121,7 +121,7 @@ export function BookingSheet({
           </button>
         </div>
 
-        <div className="px-5 pb-5 space-y-5">
+        <div className="px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] space-y-5">
           {/* Asesor */}
           <div className="flex items-center gap-3">
             {slot.photo ? (

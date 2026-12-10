@@ -609,7 +609,8 @@ export default function AppointmentsPage() {
                 <div className="lg:col-span-1 space-y-4">
 
                   {/* Stats */}
-                  <div className="rounded-xl bg-gray-50 p-4">
+                  {/* En el teléfono se omite: repite los contadores de las pestañas. */}
+                  <div className="hidden md:block rounded-xl bg-gray-50 p-4">
                     <p className="text-[10px] text-gray-400 uppercase tracking-widest font-semibold mb-3">Resumen</p>
                     <div className="space-y-3">
                       <div className="flex items-center justify-between">
@@ -635,37 +636,6 @@ export default function AppointmentsPage() {
                         </p>
                       </div>
                     )}
-                  </div>
-
-                  {/* Accesos rápidos */}
-                  <div className="bg-white rounded-xl border border-gray-100 p-4">
-                    <p className="text-[10px] text-gray-400 uppercase tracking-widest font-semibold mb-3">Accesos rápidos</p>
-                    <div className="space-y-0.5">
-                      <button
-                        onClick={() => navigate("/especialidades")}
-                        className="w-full flex items-center gap-3 px-2 py-2.5 rounded-lg hover:bg-gray-50 transition-colors text-left"
-                      >
-                        <Plus className="w-4 h-4 text-[#5B6A57] flex-shrink-0" />
-                        <span className="text-sm text-gray-700">Explorar especialistas</span>
-                        <ArrowRight className="w-3.5 h-3.5 text-gray-300 ml-auto" />
-                      </button>
-                      <button
-                        onClick={() => navigate("/wallet")}
-                        className="w-full flex items-center gap-3 px-2 py-2.5 rounded-lg hover:bg-gray-50 transition-colors text-left"
-                      >
-                        <CreditCard className="w-4 h-4 text-[#5B6A57] flex-shrink-0" />
-                        <span className="text-sm text-gray-700">Mi wallet</span>
-                        <ArrowRight className="w-3.5 h-3.5 text-gray-300 ml-auto" />
-                      </button>
-                      <button
-                        onClick={() => { setTab("history"); }}
-                        className="w-full flex items-center gap-3 px-2 py-2.5 rounded-lg hover:bg-gray-50 transition-colors text-left"
-                      >
-                        <History className="w-4 h-4 text-[#5B6A57] flex-shrink-0" />
-                        <span className="text-sm text-gray-700">Ver historial</span>
-                        <ArrowRight className="w-3.5 h-3.5 text-gray-300 ml-auto" />
-                      </button>
-                    </div>
                   </div>
 
                   {/* Tip */}
