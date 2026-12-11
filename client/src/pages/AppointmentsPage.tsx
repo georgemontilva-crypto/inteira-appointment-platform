@@ -1,3 +1,4 @@
+import { safeHref } from "@/lib/safeUrl";
 import { useState, useEffect } from "react";
 import { trpc } from "@/lib/trpc";
 import { sessionCostByTier } from "@/lib/pricing";
@@ -321,7 +322,7 @@ export default function AppointmentsPage() {
                 )}
                 {(apt as any).clinicMapsUrl && (
                   <a
-                    href={(apt as any).clinicMapsUrl}
+                    href={safeHref((apt as any).clinicMapsUrl)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="flex items-center justify-center gap-1.5 h-8 rounded-lg bg-white border border-[#607562]/25 text-xs font-semibold text-[#607562] hover:bg-[#607562]/5"

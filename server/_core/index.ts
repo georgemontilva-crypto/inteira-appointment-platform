@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import "./crypto-polyfill";
 import "dotenv/config";
 import express from "express";
-import rateLimit from "express-rate-limit";
 import { createServer } from "http";
 import net from "net";
 import { createExpressMiddleware } from "@trpc/server/adapters/express";
@@ -14,6 +13,7 @@ import { serveStatic, setupVite } from "./vite";
 import { expireTimedOutBatches } from "../credits";
 import { retryPendingPayments } from "../paymentProcessor";
 import { publicMediaUrl, storagePut } from "../storage";
+import { applyHttpProtections, applyRateLimits, checkEnvironment, csrfGuard, ensureSecurityEventsTable, logSecurityEvent } from "./security";
 import { loadStorageSwitch } from "../storageMigration";
 import { ensurePrivateFilesTable, migrateLegacyDocuments, registerPrivateFileRoutes, relocatePrivateFiles, savePrivateFile, sniffMime } from "../privateFiles";
 import { runAttendanceCron } from "../attendanceCron";
@@ -958,6 +958,7 @@ async function runStartupMigrations() {
     await db.execute("ALTER TABLE `users` ADD COLUMN `emailUnverified` TINYINT(1) NOT NULL DEFAULT 0").catch(() => {});
     // Segundos (epoch). Toda sesión emitida antes de este momento queda anulada.
     await db.execute("ALTER TABLE `users` ADD COLUMN `sessionsValidAfter` BIGINT NULL").catch(() => {});
+    await ensureSecurityEventsTable().catch((e: any) => console.warn("[Migration] securityEvents:", e?.message));
     await ensurePrivateFilesTable().catch((e: any) => console.warn("[Migration] privateFiles:", e?.message));
     // Los documentos que ya estaban con URL pública se pasan a privado en
     // segundo plano, sin frenar el arranque. No borra los originales.
@@ -1197,47 +1198,49 @@ async function runStartupMigrations() {
 }
 
 async function startServer() {
+  // Sin modo depuración en producción: los registros informativos (console.log)
+  // se apagan y quedan solo avisos y errores. DEBUG_LOGS=1 los vuelve a mostrar
+  // si hace falta investigar algo.
+  if (process.env.NODE_ENV === "production" && process.env.DEBUG_LOGS !== "1") {
+    const nada = () => {};
+    console.log = nada;
+    console.info = nada;
+    console.debug = nada;
+  }
    const app = express();
   const server = createServer(app);
+  // ── Protecciones HTTP: van antes de cualquier ruta, también las de pagos ──
+  applyHttpProtections(app); // HTTPS obligatorio y cabeceras de seguridad
+  applyRateLimits(app);      // límites de peticiones por conexión
+  app.use(csrfGuard);        // solo se aceptan cambios desde el propio sitio
+  checkEnvironment();        // avisa en los registros de variables mal puestas
+
   // ⚠️ Stripe webhook MUST be registered BEFORE express.json() so it receives the raw body
   // needed for signature verification. express.json() would parse it and break the HMAC check.
   registerStripeRoutes(app);
   // El webhook de Daily también necesita el cuerpo crudo para verificar el HMAC
   const { registerDailyWebhook } = await import("../dailyWebhook");
   registerDailyWebhook(app);
-  // Configure body parser with larger size limit for file uploads
+
+  // Imágenes y videos del sitio (solo administradores) pueden pesar hasta
+  // 50 MB. Se comprueba la sesión ANTES de leer el cuerpo, para que nadie sin
+  // permiso pueda mandar peticiones enormes a esta ruta.
+  app.use("/api/upload/site-asset", async (req, res, next) => {
+    let user: any = null;
+    try { user = await sdk.authenticateRequest(req); } catch { user = null; }
+    if (!user || user.role !== "admin") {
+      logSecurityEvent("admin_forbidden", { req, userId: user?.id ?? null, detail: "subida de archivos del sitio" });
+      return res.status(403).json({ error: "Forbidden" });
+    }
+    return express.json({ limit: "70mb" })(req, res, next);
+  });
+
   // Los archivos viajan en base64 dentro del JSON (10 MB de archivo ≈ 14 MB
   // de texto). 50 MB en todas las rutas era una invitación a saturar la
   // memoria del servidor con peticiones gigantes.
   app.use(express.json({ limit: "16mb" }));
   app.use(express.urlencoded({ limit: "1mb", extended: true }));
 
-  // Trust Railway's proxy for correct IP in rate limiter
-  app.set("trust proxy", 1);
-  app.disable("x-powered-by");
-
-  // Cabeceras de seguridad básicas en todas las respuestas.
-  app.use((req, res, next) => {
-    res.setHeader("X-Content-Type-Options", "nosniff");
-    // La app no se muestra dentro de otros sitios (evita clickjacking).
-    res.setHeader("X-Frame-Options", "SAMEORIGIN");
-    res.setHeader("Content-Security-Policy", "frame-ancestors 'self'; base-uri 'self'; object-src 'none'");
-    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
-    // Cámara y micrófono solo para la app y la sala de video.
-    res.setHeader("Permissions-Policy", "camera=(self \"https://*.daily.co\"), microphone=(self \"https://*.daily.co\"), geolocation=(), payment=(self)");
-    if (process.env.NODE_ENV === "production") {
-      res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
-    }
-    // Las respuestas de la API llevan datos personales: que no se guarden en cachés.
-    if (req.path.startsWith("/api/")) res.setHeader("Cache-Control", "no-store");
-    next();
-  });
-
-  // Rate limiting
-  const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 20, message: "Demasiados intentos" });
-  const apiLimiter = rateLimit({ windowMs: 60 * 1000, max: 60 });
-  app.use("/api/auth", authLimiter);
-  app.use("/api/trpc", apiLimiter);
   // Run startup migrations
   await runStartupMigrations();
   // OAuth callback under /api/oauth/callback
@@ -1306,6 +1309,7 @@ async function startServer() {
       // El tipo lo declara quien sube: se comprueba contra el contenido real
       // para que no se pueda guardar HTML u otro archivo con etiqueta de imagen.
       if (sniffMime(buffer) !== mimeType) {
+        logSecurityEvent("upload_rejected", { req, userId: user?.id ?? null, detail: `tipo declarado ${String(mimeType).slice(0, 40)}` });
         return res.status(400).json({ error: "El archivo no corresponde al tipo indicado. Sube una imagen JPG, PNG o WebP, o un PDF." });
       }
 
@@ -1370,8 +1374,19 @@ async function startServer() {
       if (buffer.length > 50 * 1024 * 1024) {
         return res.status(400).json({ error: "File must be under 50 MB" });
       }
-
-      const ext = fileName.split(".").pop() ?? mimeType.split("/")[1] ?? "bin";
+      // El tipo se comprueba contra el contenido real, y la extensión sale del
+      // tipo (antes se tomaba del nombre que mandaba el navegador).
+      const cab = buffer.subarray(0, 12);
+      const real =
+        sniffMime(buffer) ??
+        (cab.subarray(4, 8).toString("latin1") === "ftyp" ? "video/mp4"
+          : cab[0] === 0x1a && cab[1] === 0x45 && cab[2] === 0xdf && cab[3] === 0xa3 ? "video/webm"
+          : null);
+      if (real !== mimeType) {
+        logSecurityEvent("upload_rejected", { req, userId: (user as any)?.id ?? null, detail: `site-asset ${String(mimeType).slice(0, 40)}` });
+        return res.status(400).json({ error: "El archivo no corresponde al tipo indicado." });
+      }
+      const ext = ({ "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "video/mp4": "mp4", "video/webm": "webm" } as Record<string, string>)[mimeType] ?? "bin";
       const key = `site-assets/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
       const { url } = await storagePut(key, buffer, mimeType);
 
@@ -1390,6 +1405,10 @@ async function startServer() {
       createContext,
     })
   );
+  // Una ruta /api que no existe responde 404, no la página de la app.
+  app.all("/api/*", (_req, res) => {
+    res.status(404).json({ error: "No encontrado" });
+  });
   // development mode uses Vite, production mode uses static files
   if (process.env.NODE_ENV === "development") {
     await setupVite(app, server);

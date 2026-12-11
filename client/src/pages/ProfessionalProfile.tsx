@@ -1,3 +1,4 @@
+import { safeHref } from "@/lib/safeUrl";
 import BrandLoader from "@/components/BrandLoader";
 import { ClinicGallery } from "@/components/ClinicGallery";
 import { useState, useEffect } from "react";
@@ -303,7 +304,7 @@ export default function ProfessionalProfile() {
                     </CardHeader>
                     <CardContent>
                       {professional.certifications?.startsWith("http") ? (
-                        <a href={professional.certifications} target="_blank" rel="noopener noreferrer">
+                        <a href={safeHref(professional.certifications)} target="_blank" rel="noopener noreferrer">
                           <button className="flex items-center gap-2 px-4 py-2 rounded-lg border border-[#607562] text-[#607562] text-sm hover:bg-[#eef2ee] transition-colors">
                             <FileText className="w-4 h-4" />
                             Ver certificado

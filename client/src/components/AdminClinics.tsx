@@ -1,3 +1,4 @@
+import { safeHref } from "@/lib/safeUrl";
 import { useState } from "react";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
@@ -286,7 +287,7 @@ function TarjetaConsultorio({ c }: { c: any }) {
               </Button>
             </div>
             {c.mapsUrl && (
-              <a href={c.mapsUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-primary hover:underline">
+              <a href={safeHref(c.mapsUrl)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-primary hover:underline">
                 Abrir en Maps <ExternalLink className="w-3 h-3" />
               </a>
             )}
@@ -303,7 +304,7 @@ function Documento({ url, etiqueta }: { url: string | null; etiqueta: string }) 
   }
   return (
     <a
-      href={url}
+      href={safeHref(url)}
       target="_blank"
       rel="noopener noreferrer"
       className="inline-flex items-center gap-1.5 text-xs rounded-lg border px-2.5 py-1.5 hover:bg-muted transition-colors"

@@ -11,6 +11,7 @@ import type { Express, Request, Response } from "express";
 import { randomBytes, randomUUID } from "node:crypto";
 import * as db from "./db";
 import { sdk } from "./_core/sdk";
+import { logSecurityEvent } from "./_core/security";
 import {
   currentPrivateLocation,
   publicKeyFromUrl,
@@ -117,7 +118,10 @@ export function registerPrivateFileRoutes(app: Express): void {
       // Misma respuesta si no existe o si no es suyo: no se confirma a un
       // tercero que el documento existe.
       const permitido = file && (user.role === "admin" || (file.uploadedBy != null && Number(file.uploadedBy) === Number(user.id)));
-      if (!permitido) return res.status(404).json({ error: "Archivo no encontrado" });
+      if (!permitido) {
+        if (file) logSecurityEvent("file_access_denied", { req, userId: Number(user.id) });
+        return res.status(404).json({ error: "Archivo no encontrado" });
+      }
 
       const { body, contentLength } = await storageReadPrivate(file.storageKey, file.storedIn === "private" ? "private" : "main");
       res.setHeader("Content-Type", file.mimeType);

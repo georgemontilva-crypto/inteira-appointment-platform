@@ -3,6 +3,7 @@
 // la presencia REAL en la sala. Es la fuente de verdad para decidir si una cita
 // ocurrió, en vez de depender de un clic en la app.
 
+import { logSecurityEvent } from "./_core/security";
 import type { Express, Request, Response } from "express";
 import express from "express";
 import crypto from "crypto";
@@ -164,7 +165,7 @@ export function registerDailyWebhook(app: Express): void {
         return;
       }
       if (!verifySignature(rawBody, timestamp, signature)) {
-        console.warn("[DailyWebhook] firma inválida — evento descartado");
+        logSecurityEvent("webhook_bad_signature", { req, detail: "daily firma inválida" });
         res.status(401).send("invalid signature");
         return;
       }

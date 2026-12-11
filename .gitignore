@@ -112,3 +112,8 @@ temp/
 # Electron desktop app — generated artifacts
 electron/node_modules/
 electron/dist/
+
+# Herramientas de la plantilla original: nunca al repositorio
+.manus/
+.manus-logs/
+client/public/__manus__/

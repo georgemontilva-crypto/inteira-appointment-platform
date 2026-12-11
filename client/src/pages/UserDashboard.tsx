@@ -1,3 +1,4 @@
+import { safeHref } from "@/lib/safeUrl";
 import QuickBook from "@/components/QuickBook";
 import BrandLoader from "@/components/BrandLoader";
 import { creditosPorVencer } from "@/lib/pricing";
@@ -586,7 +587,7 @@ export default function UserDashboard() {
           {/* AD BANNER */}
           {adBannerUrl && (
             <div className="my-4 rounded-xl overflow-hidden border border-gray-100">
-              <a href={adBannerLink || '#'} target={adBannerLink ? '_blank' : undefined} rel="noopener noreferrer">
+              <a href={safeHref(adBannerLink) ?? '#'} target={adBannerLink ? '_blank' : undefined} rel="noopener noreferrer">
                 <img src={adBannerUrl} alt="Publicidad" className="w-full h-auto object-cover" />
               </a>
             </div>

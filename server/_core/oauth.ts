@@ -194,7 +194,7 @@ export function registerOAuthRoutes(app: Express) {
       }
       if (!dbUser) {
         console.error("[Google OAuth] Usuario no encontrado ni por openId ni por email");
-        console.error("[OAuth] auth_failed - openId:", `google:${userInfo.sub}`, "email:", userInfo.email);
+        console.error("[OAuth] auth_failed: la cuenta no quedó guardada");
         return res.redirect("/?error=auth_failed");
       }
 
@@ -233,6 +233,15 @@ export function registerOAuthRoutes(app: Express) {
       // header before navigating. A 302 or instant meta-refresh can race against
       // cookie processing in Safari/Chrome on cross-origin OAuth flows.
       const safeReturnTo = destination;
+      // Esta página lleva un script en línea: se autoriza solo ese script con
+      // un nonce de un solo uso, sin relajar la política del resto del sitio.
+      const nonce = randomBytes(16).toString("base64");
+      res.setHeader(
+        "Content-Security-Policy",
+        `default-src 'self'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src 'self' https: data:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'`
+      );
+      // JSON.stringify no escapa "<": así "</script>" no puede cerrar el bloque.
+      const destinoJs = JSON.stringify(safeReturnTo).replace(/</g, "\\u003c");
       return res.send(`<!DOCTYPE html>
 <html>
 <head><meta charset="UTF-8"><title>Iniciando sesión...</title></head>
@@ -241,9 +250,9 @@ export function registerOAuthRoutes(app: Express) {
     <img src="/media/imagenes%20carrusel/Inteira-Verde-1.webp" style="height:40px;margin-bottom:16px;" />
     <p style="color:#6b7280;font-size:14px;">Iniciando sesión...</p>
   </div>
-  <script>
+  <script nonce="${nonce}">
     setTimeout(function() {
-      window.location.replace(${JSON.stringify(safeReturnTo)});
+      window.location.replace(${destinoJs});
     }, 800);
   </script>
 </body>

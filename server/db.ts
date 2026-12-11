@@ -76,7 +76,9 @@ export async function upsertUser(user: InsertUser): Promise<void> {
     const lastSignedIn = user.lastSignedIn
       ? new Date(user.lastSignedIn).toISOString().slice(0, 19).replace("T", " ")
       : now;
-    const role = user.role ?? (user.openId === ENV.ownerOpenId ? "admin" : "user");
+    // El rol de admin nunca se asigna al iniciar sesión: solo desde el panel
+    // o con ADMIN_EMAILS al arrancar (antes OWNER_OPEN_ID lo daba solo).
+    const role = user.role ?? "user";
 
     // Build INSERT with only columns that exist — use ? placeholders throughout
     const insertCols: string[] = ["openId", "email"];

@@ -3,12 +3,20 @@ import { randomBytes } from "crypto";
 import bcrypt from "bcryptjs";
 import { COOKIE_NAME, SESSION_MS } from "@shared/const";
 import { sdk, revokeAllSessions } from "./_core/sdk";
+import { checkEnvironment, listSecurityEvents, logSecurityEvent } from "./_core/security";
 import { getStorageMigrationStatus, startStorageCopy, startStorageSwitch } from "./storageMigration";
 import { claimPrivateFiles, countLegacyPublicCopies, isPrivateFileRef, purgeLegacyPublicCopies } from "./privateFiles";
 
-/** Documento: una referencia privada (/api/files/…) o, en registros antiguos, una URL. */
+/** Solo direcciones web (http/https). z.string().url() aceptaba "javascript:…". */
+const esWeb = (v: string) => /^https?:\/\/[^\s]+$/i.test(v) && z.string().url().safeParse(v).success;
+const webUrl = (mensaje = "Dirección inválida") => z.string().max(1000).refine(esWeb, { message: mensaje });
+/** Enlace interno ("/ruta") o dirección web. */
+const enlace = (mensaje = "Enlace inválido") =>
+  z.string().max(1000).refine((v) => v === "" || /^\/(?!\/)[^\s]*$/.test(v) || esWeb(v), { message: mensaje });
+
+/** Documento: una referencia privada (/api/files/…) o, en registros antiguos, una URL web. */
 const docRef = (mensaje = "Documento inválido") =>
-  z.string().max(500).refine((v) => isPrivateFileRef(v) || z.string().url().safeParse(v).success, { message: mensaje });
+  z.string().max(500).refine((v) => isPrivateFileRef(v) || esWeb(v), { message: mensaje });
 import { ageFromBirthDate, MIN_AGE_YEARS } from "@shared/policies";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
@@ -67,7 +75,7 @@ const professionalRegistrationSchema = z.object({
   certifications: z.string().max(1000).optional(),
   bio: z.string().max(1000).optional(),
   hourlyRate: z.string().max(20).optional(),
-  profilePhoto: z.string().url().max(500).optional(),
+  profilePhoto: webUrl().max(500).optional(),
   fullName: z.string().max(100).optional(),           // nombre completo del profesional
   identityDocUrl: docRef().optional(),
   documentNationality: z.string().max(100).optional(),
@@ -91,7 +99,7 @@ const professionalRegistrationSchema = z.object({
       city: z.string().max(120).optional(),
       state: z.string().max(120).optional(),
       country: z.string().length(2).optional(),
-      photos: z.array(z.string().url()).min(3).max(10),
+      photos: z.array(webUrl()).min(3).max(10),
       addressProofUrl: docRef(),
       sanitaryLicenseUrl: docRef().optional().nullable(),
       noLicenseRequired: z.boolean().default(false),
@@ -226,6 +234,19 @@ async function guardarConsultorioDeRegistro(
 /**
  * Cualquier admin (full o colaboradora con adminScope='no_finance').
  */
+/**
+ * Candado de las operaciones de administración: exige sesión de admin antes
+ * de leer los datos de entrada, y registra cada intento sin permiso. Las
+ * comprobaciones dentro de cada operación se mantienen como segunda capa.
+ */
+const adminOnly = protectedProcedure.use(({ ctx, next, path }) => {
+  if (ctx.user.role !== "admin") {
+    logSecurityEvent("admin_forbidden", { req: ctx.req as any, userId: ctx.user.id, path: `/api/trpc/${path}` });
+    throw new TRPCError({ code: "FORBIDDEN", message: "User is not an admin" });
+  }
+  return next();
+});
+
 function requireAdmin(ctx: any) {
   if (!ctx.user || ctx.user.role !== "admin") {
     throw new TRPCError({ code: "FORBIDDEN", message: "User is not an admin" });
@@ -929,7 +950,7 @@ export const appRouter = router({
       .input(professionalRegistrationSchema.extend({
         email: z.string().email(),
         fullName: z.string().min(1).max(100),
-        password: z.string().min(8).optional(),
+        password: z.string().min(8, "La contraseña debe tener al menos 8 caracteres").max(72, "Máximo 72 caracteres").optional(),
         /** Fecha de nacimiento AAAA-MM-DD: una cuenta nueva exige mayoría de edad. */
         birthDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Indica tu fecha de nacimiento"),
       }))
@@ -1216,7 +1237,7 @@ export const appRouter = router({
           city: z.string().max(120).optional(),
           state: z.string().max(120).optional(),
           country: z.string().length(2).optional(),
-          photos: z.array(z.string().url()).min(3, "Sube al menos 3 fotos del consultorio").max(10),
+          photos: z.array(webUrl()).min(3, "Sube al menos 3 fotos del consultorio").max(10),
           addressProofUrl: docRef("Falta el comprobante de domicilio"),
           sanitaryLicenseUrl: docRef().optional().nullable(),
           noLicenseRequired: z.boolean().default(false),
@@ -1257,7 +1278,7 @@ export const appRouter = router({
 
     /** Enlace de Google Maps del consultorio: solo una vez aprobado. */
     setMyClinicMapsUrl: protectedProcedure
-      .input(z.object({ mapsUrl: z.string().max(1000).nullable() }))
+      .input(z.object({ mapsUrl: z.union([webUrl("El enlace del mapa debe empezar por https://"), z.literal("")]).nullable() }))
       .mutation(async ({ ctx, input }) => {
         const professional = await db.getProfessionalByUserId(ctx.user.id);
         if (!professional) throw new TRPCError({ code: "NOT_FOUND", message: "Perfil profesional no encontrado" });
@@ -1399,7 +1420,7 @@ export const appRouter = router({
       }),
 
     updatePhoto: protectedProcedure
-      .input(z.object({ photoUrl: z.string().url() }))
+      .input(z.object({ photoUrl: webUrl() }))
       .mutation(async ({ ctx, input }) => {
         if (ctx.user.role !== "professional") {
           throw new TRPCError({ code: "FORBIDDEN", message: "User is not a professional" });
@@ -1795,7 +1816,7 @@ export const appRouter = router({
 
   // Admin routes
   admin: router({
-    getMetrics: protectedProcedure.query(async ({ ctx }) => {
+    getMetrics: adminOnly.query(async ({ ctx }) => {
       if (ctx.user.role !== "admin") {
         throw new TRPCError({ code: "FORBIDDEN", message: "User is not an admin" });
       }
@@ -1804,14 +1825,14 @@ export const appRouter = router({
 
     // ── Consultorios (atención presencial) ───────────────────────────────────
 
-    listClinics: protectedProcedure
+    listClinics: adminOnly
       .input(z.object({ status: z.enum(["pending", "approved", "rejected"]).optional() }).optional())
       .query(async ({ ctx, input }) => {
         requireAdmin(ctx);
         return await db.listClinicsForAdmin(input?.status);
       }),
 
-    reviewClinic: protectedProcedure
+    reviewClinic: adminOnly
       .input(
         z.object({
           professionalId: z.number(),
@@ -1851,8 +1872,8 @@ export const appRouter = router({
       }),
 
     /** El admin también puede poner o corregir el enlace de Maps. */
-    setClinicMapsUrl: protectedProcedure
-      .input(z.object({ professionalId: z.number(), mapsUrl: z.string().max(1000).nullable() }))
+    setClinicMapsUrl: adminOnly
+      .input(z.object({ professionalId: z.number(), mapsUrl: z.union([webUrl("El enlace del mapa debe empezar por https://"), z.literal("")]).nullable() }))
       .mutation(async ({ ctx, input }) => {
         requireAdmin(ctx);
         const consultorio = await db.getClinicByProfessionalId(input.professionalId);
@@ -1865,7 +1886,7 @@ export const appRouter = router({
      * Citas presenciales que terminaron sin código de llegada. No se pagan
      * solas: las resuelve una persona del equipo.
      */
-    listInPersonReviews: protectedProcedure.query(async ({ ctx }) => {
+    listInPersonReviews: adminOnly.query(async ({ ctx }) => {
       requireAdmin(ctx);
       const dbInstance = await db.getDb();
       if (!dbInstance) return [];
@@ -1894,7 +1915,7 @@ export const appRouter = router({
      * cobra al cliente y se paga al asesor); "refund" la cancela y devuelve
      * los créditos.
      */
-    resolveInPersonAppointment: protectedProcedure
+    resolveInPersonAppointment: adminOnly
       .input(z.object({ appointmentId: z.number(), decision: z.enum(["held", "refund"]), note: z.string().max(500).optional() }))
       .mutation(async ({ ctx, input }) => {
         requireAdmin(ctx);
@@ -1968,7 +1989,7 @@ export const appRouter = router({
      * poco…). No mueven dinero hasta que una persona del equipo las resuelve.
      * Incluye lo que se sabe: conexiones en la sala y clics en la app.
      */
-    listAttendanceReviews: protectedProcedure.query(async ({ ctx }) => {
+    listAttendanceReviews: adminOnly.query(async ({ ctx }) => {
       requireAdmin(ctx);
       const dbInstance = await db.getDb();
       if (!dbInstance) return [];
@@ -2014,7 +2035,7 @@ export const appRouter = router({
      *  · both_absent         → ambos penalizados; todo a favor de Inteira
      *  · refund              → falla de la plataforma: reembolso, sin cargos
      */
-    resolveAttendanceReview: protectedProcedure
+    resolveAttendanceReview: adminOnly
       .input(z.object({
         appointmentId: z.number(),
         decision: z.enum(["held", "professional_absent", "user_absent", "both_absent", "refund"]),
@@ -2036,7 +2057,7 @@ export const appRouter = router({
      * Historial completo de una cita: conexiones a la sala, movimientos de
      * créditos, pago y cargos al asesor, y correos enviados con su estado.
      */
-    getAppointmentHistory: protectedProcedure
+    getAppointmentHistory: adminOnly
       .input(z.object({ appointmentId: z.number() }))
       .query(async ({ ctx, input }) => {
         requireAdmin(ctx);
@@ -2067,7 +2088,7 @@ export const appRouter = router({
         return { appointment: cita, presence, credits, earnings, penalties, emails };
       }),
 
-    getAppointmentsByDay: protectedProcedure
+    getAppointmentsByDay: adminOnly
       .input(z.object({ days: z.number().optional().default(30) }))
       .query(async ({ ctx, input }) => {
         if (ctx.user.role !== "admin") {
@@ -2075,7 +2096,7 @@ export const appRouter = router({
         }
         return await db.getAppointmentsByDay(input.days);
       }),
-    getRecentAppointments: protectedProcedure
+    getRecentAppointments: adminOnly
       .input(z.object({ limit: z.number().optional().default(10) }))
       .query(async ({ ctx, input }) => {
         if (ctx.user.role !== "admin") {
@@ -2083,7 +2104,7 @@ export const appRouter = router({
         }
         return await db.getRecentAppointments(input.limit);
       }),
-    getTopProfessionals: protectedProcedure
+    getTopProfessionals: adminOnly
       .input(z.object({ limit: z.number().optional().default(5) }))
       .query(async ({ ctx, input }) => {
         if (ctx.user.role !== "admin") {
@@ -2092,7 +2113,7 @@ export const appRouter = router({
         return await db.getTopProfessionals(input.limit);
       }),
 
-    getUsers: protectedProcedure.query(async ({ ctx }) => {
+    getUsers: adminOnly.query(async ({ ctx }) => {
       if (ctx.user.role !== "admin") {
         throw new TRPCError({ code: "FORBIDDEN", message: "User is not an admin" });
       }
@@ -2155,7 +2176,7 @@ export const appRouter = router({
       }>;
     }),
 
-    deleteUser: protectedProcedure
+    deleteUser: adminOnly
       .input(z.object({ userId: z.number() }))
       .mutation(async ({ ctx, input }) => {
         requireFullAdmin(ctx);
@@ -2191,7 +2212,7 @@ export const appRouter = router({
         return { success: true };
       }),
 
-    changeUserRole: protectedProcedure
+    changeUserRole: adminOnly
       .input(z.object({ userId: z.number(), role: z.enum(["user", "professional", "admin"]) }))
       .mutation(async ({ ctx, input }) => {
         requireFullAdmin(ctx);
@@ -2214,7 +2235,7 @@ export const appRouter = router({
      * Los montos salen de professionalEarnings, que guarda el desglose exacto
      * aplicado en su momento — no se recalcula con las tarifas de hoy.
      */
-    getProfessionalsFinancials: protectedProcedure
+    getProfessionalsFinancials: adminOnly
       .input(z.object({
         from: z.string().optional(),
         to: z.string().optional(),
@@ -2301,7 +2322,7 @@ export const appRouter = router({
      * Historial de citas agrupado por mes: cuántas hubo de cada estado y
      * cuánto dinero movieron. Alimenta el resumen de la pestaña Citas.
      */
-    getAppointmentsByMonth: protectedProcedure
+    getAppointmentsByMonth: adminOnly
       .input(z.object({ months: z.number().min(1).max(36).default(12) }).optional())
       .query(async ({ ctx, input }) => {
         requireAdmin(ctx);
@@ -2346,7 +2367,7 @@ export const appRouter = router({
      * Devuelve, por mes, el bruto facturado, la comisión de Inteira, lo pagado
      * a profesionales y el número de sesiones.
      */
-    getRevenueSeries: protectedProcedure
+    getRevenueSeries: adminOnly
       .input(z.object({ months: z.number().min(1).max(36).default(12) }).optional())
       .query(async ({ ctx, input }) => {
         requireAdmin(ctx);
@@ -2382,7 +2403,7 @@ export const appRouter = router({
     /**
      * Detalle cita por cita de un profesional, con el desglose de cada una.
      */
-    getProfessionalBreakdown: protectedProcedure
+    getProfessionalBreakdown: adminOnly
       .input(z.object({
         professionalId: z.number(),
         from: z.string().optional(),
@@ -2442,7 +2463,7 @@ export const appRouter = router({
      * sincroniza también professionals.profilePhoto, que es la que ven los
      * clientes en el directorio.
      */
-    setUserProfileImage: protectedProcedure
+    setUserProfileImage: adminOnly
       .input(z.object({ userId: z.number(), url: z.string().max(1000).nullable() }))
       .mutation(async ({ ctx, input }) => {
         requireAdmin(ctx);
@@ -2467,7 +2488,7 @@ export const appRouter = router({
      * Designa (o revoca) una colaboradora: un admin con acceso al panel completo
      * salvo planes/precios y gestión de roles. Solo un admin full puede hacerlo.
      */
-    setAdminScope: protectedProcedure
+    setAdminScope: adminOnly
       .input(z.object({ userId: z.number(), scope: z.enum(["full", "no_finance"]) }))
       .mutation(async ({ ctx, input }) => {
         requireFullAdmin(ctx);
@@ -2497,7 +2518,7 @@ export const appRouter = router({
         return { success: true };
       }),
 
-    searchAppointments: protectedProcedure
+    searchAppointments: adminOnly
       .input(z.object({
         search: z.string().optional(),
         status: z.string().optional(),
@@ -2556,7 +2577,7 @@ export const appRouter = router({
      * sala (se borra al cancelar) y, si ya había pasado, el control de
      * asistencia la cerraba como inasistencia con sus cargos.
      */
-    reactivateAppointment: protectedProcedure
+    reactivateAppointment: adminOnly
       .input(z.object({ appointmentId: z.number() }))
       .mutation(async ({ ctx, input }) => {
         if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN" });
@@ -2649,33 +2670,40 @@ export const appRouter = router({
     // ── Copias públicas antiguas de documentos ────────────────────────────
     // Los documentos ya se sirven en privado; esto cuenta (y, si un admin lo
     // confirma, borra) los originales que quedaron con enlace público.
-    getLegacyDocCopies: protectedProcedure.query(async ({ ctx }) => {
+    getLegacyDocCopies: adminOnly.query(async ({ ctx }) => {
       requireFullAdmin(ctx);
       return { count: await countLegacyPublicCopies() };
     }),
-    purgeLegacyDocCopies: protectedProcedure.mutation(async ({ ctx }) => {
+    purgeLegacyDocCopies: adminOnly.mutation(async ({ ctx }) => {
       requireFullAdmin(ctx);
       return await purgeLegacyPublicCopies();
     }),
 
+    // ── Seguridad: eventos recientes y avisos de configuración ─────────────
+    getSecurityOverview: adminOnly.query(async ({ ctx }) => {
+      requireFullAdmin(ctx);
+      const datos = await listSecurityEvents(200);
+      return { ...datos, avisosConfiguracion: checkEnvironment() };
+    }),
+
     // ── Mudanza del almacenamiento público a otro bucket ──────────────────
-    getStorageMigration: protectedProcedure.query(({ ctx }) => {
+    getStorageMigration: adminOnly.query(({ ctx }) => {
       requireFullAdmin(ctx);
       return getStorageMigrationStatus();
     }),
-    startStorageCopy: protectedProcedure.mutation(({ ctx }) => {
+    startStorageCopy: adminOnly.mutation(({ ctx }) => {
       requireFullAdmin(ctx);
       try { startStorageCopy(); } catch (e: any) { throw new TRPCError({ code: "BAD_REQUEST", message: e?.message ?? "No se pudo iniciar la copia" }); }
       return getStorageMigrationStatus();
     }),
-    switchStorage: protectedProcedure.mutation(({ ctx }) => {
+    switchStorage: adminOnly.mutation(({ ctx }) => {
       requireFullAdmin(ctx);
       try { startStorageSwitch(); } catch (e: any) { throw new TRPCError({ code: "BAD_REQUEST", message: e?.message ?? "No se pudo iniciar el cambio" }); }
       return getStorageMigrationStatus();
     }),
 
     // ── Cron Jobs ─────────────────────────────────────────────────────────
-    runCronJobs: protectedProcedure.mutation(async ({ ctx }) => {
+    runCronJobs: adminOnly.mutation(async ({ ctx }) => {
       if (ctx.user.role !== "admin") {
         throw new TRPCError({ code: "FORBIDDEN", message: "User is not an admin" });
       }
@@ -2688,7 +2716,7 @@ export const appRouter = router({
       };
     }),
 
-    getPendingProfessionals: protectedProcedure.query(async ({ ctx }) => {
+    getPendingProfessionals: adminOnly.query(async ({ ctx }) => {
       if (ctx.user.role !== "admin") {
         throw new TRPCError({
           code: "FORBIDDEN",
@@ -2699,7 +2727,7 @@ export const appRouter = router({
       return await db.getPendingProfessionals();
     }),
 
-    approveProfessional: protectedProcedure
+    approveProfessional: adminOnly
       .input(z.object({
         professionalId: z.number(),
         tier: z.enum(["basic", "pro"]).default("basic"),
@@ -2746,7 +2774,7 @@ export const appRouter = router({
         return { success: true };
       }),
 
-    rejectProfessional: protectedProcedure
+    rejectProfessional: adminOnly
       .input(
         z.object({
           professionalId: z.number(),
@@ -2788,7 +2816,7 @@ export const appRouter = router({
       }),
 
     // Sincroniza el rol de todos los profesionales aprobados que aún tienen role='user'
-    revokeProfessional: protectedProcedure
+    revokeProfessional: adminOnly
       .input(z.object({
         professionalId: z.number(),
         reason: z.string().min(1),
@@ -2833,7 +2861,7 @@ export const appRouter = router({
         return { success: true };
       }),
 
-    syncProfessionalRoles: protectedProcedure.mutation(async ({ ctx }) => {
+    syncProfessionalRoles: adminOnly.mutation(async ({ ctx }) => {
       if (ctx.user.role !== "admin") {
         throw new TRPCError({ code: "FORBIDDEN", message: "Only admins can sync roles" });
       }
@@ -2849,7 +2877,7 @@ export const appRouter = router({
       return { success: true };
     }),
 
-    getProfessionalsBySpecialty: protectedProcedure.query(async ({ ctx }) => {
+    getProfessionalsBySpecialty: adminOnly.query(async ({ ctx }) => {
       if (ctx.user.role !== "admin") {
         throw new TRPCError({ code: "FORBIDDEN", message: "User is not an admin" });
       }
@@ -2874,7 +2902,7 @@ export const appRouter = router({
       }));
     }),
 
-    getPendingWithdrawals: protectedProcedure.query(async ({ ctx }) => {
+    getPendingWithdrawals: adminOnly.query(async ({ ctx }) => {
       if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN" });
       const dbInst = await db.getDb();
       if (!dbInst) return [];
@@ -2896,12 +2924,13 @@ export const appRouter = router({
       });
     }),
 
-    approveWithdrawal: protectedProcedure
+    approveWithdrawal: adminOnly
       .input(z.object({
         withdrawalId: z.number(),
-        attachmentBase64: z.string().optional(),
+        // Comprobante: imagen o PDF de hasta ~10 MB (en base64 ocupa un tercio más).
+        attachmentBase64: z.string().max(14_000_000, "El comprobante pesa demasiado (máximo 10 MB)").optional(),
         attachmentName: z.string().max(255).optional(),
-        attachmentMimeType: z.string().max(100).optional(),
+        attachmentMimeType: z.enum(["image/jpeg", "image/png", "image/webp", "application/pdf"], { message: "El comprobante debe ser JPG, PNG, WebP o PDF" }).optional(),
       }))
       .mutation(async ({ ctx, input }) => {
         if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN" });
@@ -3002,7 +3031,7 @@ export const appRouter = router({
         return { success: true };
       }),
 
-    rejectWithdrawal: protectedProcedure
+    rejectWithdrawal: adminOnly
       .input(z.object({ withdrawalId: z.number(), adminNote: z.string().max(500).optional() }))
       .mutation(async ({ ctx, input }) => {
         if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN" });
@@ -3043,7 +3072,7 @@ export const appRouter = router({
         return { success: true };
       }),
 
-    getActiveProfessionals: protectedProcedure.query(async ({ ctx }) => {
+    getActiveProfessionals: adminOnly.query(async ({ ctx }) => {
       if (ctx.user.role !== "admin") {
         throw new TRPCError({ code: "FORBIDDEN", message: "User is not an admin" });
       }
@@ -3069,7 +3098,7 @@ export const appRouter = router({
       });
     }),
 
-    updateProfessionalTier: protectedProcedure
+    updateProfessionalTier: adminOnly
       .input(z.object({ professionalId: z.number(), tier: z.enum(["basic", "pro"]) }))
       .mutation(async ({ ctx, input }) => {
         if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN" });
@@ -3086,7 +3115,7 @@ export const appRouter = router({
         return { success: true };
       }),
 
-    getProfessionalDocuments: protectedProcedure
+    getProfessionalDocuments: adminOnly
       .input(z.object({ professionalId: z.number() }))
       .query(async ({ ctx, input }) => {
         if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN" });
@@ -3106,7 +3135,7 @@ export const appRouter = router({
       }),
 
     // ── Discount codes ────────────────────────────────────────────────────
-    createDiscountCode: protectedProcedure
+    createDiscountCode: adminOnly
       .input(z.object({
         code: z.string().min(1).max(50),
         type: z.enum(["percentage", "fixed"]),
@@ -3135,7 +3164,7 @@ export const appRouter = router({
         return { success: true };
       }),
 
-    listDiscountCodes: protectedProcedure.query(async ({ ctx }) => {
+    listDiscountCodes: adminOnly.query(async ({ ctx }) => {
       if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN" });
       const dbConn = await db.getDb();
       if (!dbConn) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
@@ -3154,7 +3183,7 @@ export const appRouter = router({
       });
     }),
 
-    toggleDiscountCode: protectedProcedure
+    toggleDiscountCode: adminOnly
       .input(z.object({ id: z.number(), isActive: z.boolean() }))
       .mutation(async ({ ctx, input }) => {
         if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN" });
@@ -3172,7 +3201,7 @@ export const appRouter = router({
         return { success: true };
       }),
 
-    deleteDiscountCode: protectedProcedure
+    deleteDiscountCode: adminOnly
       .input(z.object({ id: z.number() }))
       .mutation(async ({ ctx, input }) => {
         if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN" });
@@ -3191,7 +3220,7 @@ export const appRouter = router({
       }),
 
     // ── Prepaid cards ──────────────────────────────────────────────────────────
-    createPrepaidCard: protectedProcedure
+    createPrepaidCard: adminOnly
       .input(z.object({
         productType: z.enum(["individual_basic", "individual_premium", "plan_basic", "plan_pro"]),
       }))
@@ -3224,7 +3253,7 @@ export const appRouter = router({
         return { success: true, code };
       }),
 
-    listPrepaidCards: protectedProcedure.query(async ({ ctx }) => {
+    listPrepaidCards: adminOnly.query(async ({ ctx }) => {
       if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN" });
       const dbConn = await db.getDb();
       if (!dbConn) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
@@ -3246,7 +3275,7 @@ export const appRouter = router({
       });
     }),
 
-    deletePrepaidCard: protectedProcedure
+    deletePrepaidCard: adminOnly
       .input(z.object({ id: z.number() }))
       .mutation(async ({ ctx, input }) => {
         if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN" });
@@ -3276,7 +3305,7 @@ export const appRouter = router({
         return { success: true };
       }),
 
-    listBanners: protectedProcedure.query(async ({ ctx }) => {
+    listBanners: adminOnly.query(async ({ ctx }) => {
       if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN" });
       const dbInst = await db.getDb();
       if (!dbInst) return [];
@@ -3293,11 +3322,11 @@ export const appRouter = router({
       });
     }),
 
-    createBanner: protectedProcedure
+    createBanner: adminOnly
       .input(z.object({
-        imageUrl: z.string().url(),
+        imageUrl: webUrl(),
         title: z.string().optional(),
-        linkUrl: z.string().optional(),
+        linkUrl: enlace().optional(),
       }))
       .mutation(async ({ ctx, input }) => {
         if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN" });
@@ -3321,7 +3350,7 @@ export const appRouter = router({
         return { success: true };
       }),
 
-    deleteBanner: protectedProcedure
+    deleteBanner: adminOnly
       .input(z.object({ id: z.number() }))
       .mutation(async ({ ctx, input }) => {
         if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN" });
@@ -3334,7 +3363,7 @@ export const appRouter = router({
         return { success: true };
       }),
 
-    toggleBanner: protectedProcedure
+    toggleBanner: adminOnly
       .input(z.object({ id: z.number(), isActive: z.boolean() }))
       .mutation(async ({ ctx, input }) => {
         if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN" });
@@ -3347,7 +3376,7 @@ export const appRouter = router({
         return { success: true };
       }),
 
-    reorderBanners: protectedProcedure
+    reorderBanners: adminOnly
       .input(z.object({ ids: z.array(z.number()) }))
       .mutation(async ({ ctx, input }) => {
         if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN" });
@@ -3362,7 +3391,7 @@ export const appRouter = router({
         return { success: true };
       }),
 
-    listHomeCarousel: protectedProcedure.query(async ({ ctx }) => {
+    listHomeCarousel: adminOnly.query(async ({ ctx }) => {
       if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN" });
       const dbInst = await db.getDb();
       if (!dbInst) return [];
@@ -3379,11 +3408,11 @@ export const appRouter = router({
       });
     }),
 
-    createHomeCarouselItem: protectedProcedure
+    createHomeCarouselItem: adminOnly
       .input(z.object({
         title: z.string().min(1).max(255),
-        imageUrl: z.string().url(),
-        link: z.string().max(512).default("/especialidades"),
+        imageUrl: webUrl(),
+        link: enlace().default("/especialidades"),
       }))
       .mutation(async ({ ctx, input }) => {
         if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN" });
@@ -3405,7 +3434,7 @@ export const appRouter = router({
         return { success: true };
       }),
 
-    deleteHomeCarouselItem: protectedProcedure
+    deleteHomeCarouselItem: adminOnly
       .input(z.object({ id: z.number() }))
       .mutation(async ({ ctx, input }) => {
         if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN" });
@@ -3418,7 +3447,7 @@ export const appRouter = router({
         return { success: true };
       }),
 
-    toggleHomeCarouselItem: protectedProcedure
+    toggleHomeCarouselItem: adminOnly
       .input(z.object({ id: z.number(), isActive: z.boolean() }))
       .mutation(async ({ ctx, input }) => {
         if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN" });
@@ -3431,7 +3460,7 @@ export const appRouter = router({
         return { success: true };
       }),
 
-    setSiteConfig: protectedProcedure
+    setSiteConfig: adminOnly
       .input(z.object({ key: z.string().max(100), value: z.string() }))
       .mutation(async ({ ctx, input }) => {
         if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN" });
@@ -3460,7 +3489,7 @@ export const appRouter = router({
         return await db.getSpecialtyById(input.id);
       }),
 
-    create: protectedProcedure
+    create: adminOnly
       .input(specialtySchema)
       .mutation(async ({ ctx, input }) => {
         if (ctx.user.role !== "admin") {
@@ -3485,7 +3514,7 @@ export const appRouter = router({
         return await db.getSpecialtyBySlug(input.slug);
       }),
 
-    delete: protectedProcedure
+    delete: adminOnly
       .input(z.object({ id: z.number() }))
       .mutation(async ({ ctx, input }) => {
         if (ctx.user.role !== "admin") {
@@ -3499,7 +3528,7 @@ export const appRouter = router({
         return { success: true };
       }),
 
-    updateIcon: protectedProcedure
+    updateIcon: adminOnly
       .input(z.object({ id: z.number(), icon: z.string().max(50) }))
       .mutation(async ({ ctx, input }) => {
         if (ctx.user.role !== "admin") {
@@ -3509,7 +3538,7 @@ export const appRouter = router({
         return { success: true };
       }),
 
-    updateDescription: protectedProcedure
+    updateDescription: adminOnly
       .input(z.object({ id: z.number(), description: z.string().max(500) }))
       .mutation(async ({ ctx, input }) => {
         if (ctx.user.role !== "admin") {
@@ -3519,8 +3548,8 @@ export const appRouter = router({
         return { success: true };
       }),
 
-    updateImage: protectedProcedure
-      .input(z.object({ id: z.number(), imageUrl: z.string().url().max(500) }))
+    updateImage: adminOnly
+      .input(z.object({ id: z.number(), imageUrl: webUrl().max(500) }))
       .mutation(async ({ ctx, input }) => {
         if (ctx.user.role !== "admin") {
           throw new TRPCError({ code: "FORBIDDEN" });
@@ -3546,7 +3575,7 @@ export const appRouter = router({
         return await db.getSubscriptionPlanById(input.id);
       }),
 
-    create: protectedProcedure
+    create: adminOnly
       .input(subscriptionPlanSchema)
       .mutation(async ({ ctx, input }) => {
         requireFullAdmin(ctx);
@@ -3559,7 +3588,7 @@ export const appRouter = router({
         return { success: true };
       }),
 
-    update: protectedProcedure
+    update: adminOnly
       .input(z.object({
         id: z.number(),
         name: z.string().min(1).max(100).optional(),
@@ -3589,7 +3618,7 @@ export const appRouter = router({
         return { success: true };
       }),
 
-    delete: protectedProcedure
+    delete: adminOnly
       .input(z.object({ id: z.number() }))
       .mutation(async ({ ctx, input }) => {
         requireFullAdmin(ctx);
@@ -3603,7 +3632,7 @@ export const appRouter = router({
       }),
 
     // ── Recover a Stripe payment that was not credited (e.g. webhook missed) ──
-    recoverStripePayment: protectedProcedure
+    recoverStripePayment: adminOnly
       .input(
         z.object({
           stripeSessionId: z.string(),
@@ -3613,9 +3642,24 @@ export const appRouter = router({
         })
       )
       .mutation(async ({ ctx, input }) => {
-        if (ctx.user.role !== "admin") {
-          throw new TRPCError({ code: "FORBIDDEN", message: "Only admins" });
+        requireFullAdmin(ctx);
+        // Antes se acreditaba cualquier ID que escribiera el admin. Ahora se
+        // pregunta a Stripe: la sesión debe existir, estar cobrada y ser de
+        // ese usuario y ese producto. El importe es el que cobró Stripe.
+        const { getStripe } = await import("./stripe");
+        let sesion: any;
+        try {
+          sesion = await getStripe().checkout.sessions.retrieve(input.stripeSessionId.trim());
+        } catch {
+          throw new TRPCError({ code: "NOT_FOUND", message: "Stripe no encuentra esa sesión de pago. Revisa el ID (empieza por cs_)." });
         }
+        if (sesion.payment_status !== "paid") {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Ese pago no está cobrado en Stripe; no se acreditan créditos." });
+        }
+        if (String(sesion.metadata?.userId ?? "") !== String(input.userId) || String(sesion.metadata?.productType ?? "") !== input.productType) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Ese pago es de otro usuario o de otro producto." });
+        }
+        input = { ...input, amountMxn: Number(sesion.amount_total ?? 0) / 100 };
         // Idempotency check — don't double-credit
         const existing = await db.getPaymentByStripeId(input.stripeSessionId);
         if (existing) {

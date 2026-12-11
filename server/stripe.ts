@@ -14,6 +14,7 @@
  *   - webhook:         express.raw()   (necesita el body sin parsear para verificar firma HMAC)
  */
 
+import { logSecurityEvent } from "./_core/security";
 import Stripe from "stripe";
 import express from "express";
 import type { Express, Request, Response } from "express";
@@ -24,7 +25,7 @@ import { sdk } from "./_core/sdk";
 
 // ─── Configuración ────────────────────────────────────────────────────────────
 
-function getStripe(): Stripe {
+export function getStripe(): Stripe {
   const key = process.env.STRIPE_SECRET_KEY;
   if (!key) throw new Error("STRIPE_SECRET_KEY no está configurado");
   return new Stripe(key, { apiVersion: "2026-02-25.clover" });
@@ -165,21 +166,17 @@ export function registerStripeRoutes(app: Express) {
 
     try {
       const stripe = getStripe();
-      if (webhookSecret && signature) {
-        // req.body es un Buffer gracias a express.raw()
-        event = stripe.webhooks.constructEvent(req.body, signature, webhookSecret);
-      } else {
-        // Sin webhook secret o sin firma
-        if (process.env.NODE_ENV === "production") {
-          return res.status(400).json({ error: "Webhook signature required in production" });
-        }
-        // Solo en desarrollo acepta sin firma
-        console.warn("[Stripe] Webhook sin verificación de firma (solo para desarrollo)");
-        const rawBody = req.body instanceof Buffer ? req.body.toString("utf8") : JSON.stringify(req.body);
-        event = JSON.parse(rawBody) as Stripe.Event;
+      // Siempre con firma: antes, si el servidor no corría en modo
+      // "production", aceptaba eventos sin firmar y cualquiera podía
+      // inventarse un pago.
+      if (!webhookSecret || !signature) {
+        logSecurityEvent("webhook_bad_signature", { req, detail: webhookSecret ? "stripe sin firma" : "STRIPE_WEBHOOK_SECRET no configurada" });
+        return res.status(400).json({ error: "Webhook signature required" });
       }
-    } catch (err) {
-      console.error("[Stripe] Webhook signature verification failed:", err);
+      // req.body es un Buffer gracias a express.raw()
+      event = stripe.webhooks.constructEvent(req.body, signature, webhookSecret);
+    } catch (err: any) {
+      logSecurityEvent("webhook_bad_signature", { req, detail: "stripe firma inválida" });
       return res.status(400).json({ error: "Webhook signature inválida" });
     }
 
@@ -195,81 +192,23 @@ export function registerStripeRoutes(app: Express) {
   app.post("/api/webhook/stripe", express.raw({ type: "application/json" }), webhookHandler);
   app.post("/api/stripe/webhook", express.raw({ type: "application/json" }), webhookHandler);
 
-  // ── Endpoint de recuperación de créditos ─────────────────────────────────────
-  // Permite acreditar créditos manualmente a un usuario usando un token secreto.
-  // Idempotente: no duplica créditos si se llama más de una vez.
-  app.post("/api/stripe/recover-credits", express.json(), async (req: Request, res: Response) => {
-    try {
-      const { token, email, productType } = req.body as {
-        token: string;
-        email: string;
-        productType: CreditSource;
-      };
-
-      const RECOVERY_TOKEN = process.env.STRIPE_RECOVERY_TOKEN;
-      if (!RECOVERY_TOKEN) throw new Error('STRIPE_RECOVERY_TOKEN not configured');
-      if (token !== RECOVERY_TOKEN) {
-        return res.status(403).json({ error: "Token inválido" });
-      }
-
-      if (!email || !productType) {
-        return res.status(400).json({ error: "email y productType son requeridos" });
-      }
-
-      const dbConn = await db.getDb();
-      if (!dbConn) return res.status(500).json({ error: "DB no disponible" });
-
-      // Buscar el usuario por email
-      const [rows] = await (dbConn as any).execute(
-        `SELECT id FROM \`users\` WHERE \`email\` = ? LIMIT 1`,
-        [email]
-      );
-      const userId: number | undefined = Array.isArray(rows) ? rows[0]?.id : rows?.id;
-
-      if (!userId) {
-        return res.status(404).json({ error: `Usuario ${email} no encontrado` });
-      }
-
-      // Idempotencia: verificar si ya fue procesado
-      const recoveryId = `RECOVERY_${email.replace(/@/g, "_").replace(/\./g, "_")}_${productType}`;
-      const existing = await db.getPaymentByStripeId(recoveryId);
-      if (existing) {
-        return res.json({ success: false, message: "Créditos ya acreditados anteriormente" });
-      }
-
-      // Registrar pago de recuperación
-      await db.recordStripePayment({
-        userId,
-        stripePaymentId: recoveryId,
-        amount: String(CREDIT_COSTS[productType]),
-        currency: "MXN",
-        productType,
-      });
-
-      // Acreditar créditos
-      const batchId = await addCreditBatch(userId, productType);
-      const credits = CREDIT_COSTS[productType];
-
-      console.log(`[Recovery] ✅ ${credits} créditos acreditados (userId=${userId}, batchId=${batchId})`);
-      return res.json({
-        success: true,
-        userId,
-        credits,
-        batchId,
-        message: `${credits} créditos acreditados a ${email}`,
-      });
-    } catch (err) {
-      console.error("[Recovery] Error:", err);
-      return res.status(500).json({ error: "Error al acreditar créditos" });
-    }
-  });
+  // (Se quitó /api/stripe/recover-credits: daba créditos con una contraseña
+  // fija que estuvo escrita en el código y es visible en el historial público
+  // del repositorio. Para acreditar un pago que no llegó, el admin usa
+  // "Recuperar pago" con el ID de la sesión de Stripe, que se verifica contra
+  // Stripe antes de acreditar.)
 }
 
 // ─── Lógica de pago exitoso ───────────────────────────────────────────────────
 
 async function handleSuccessfulPayment(session: Stripe.Checkout.Session) {
-  console.log("[Stripe] Processing", session.id, "metadata:", JSON.stringify(session.metadata));
 
+  // Solo pagos cobrados. Con métodos de pago diferidos la sesión puede
+  // completarse sin cobro todavía.
+  if (session.payment_status && session.payment_status !== "paid") {
+    console.warn("[Stripe] Sesión completada sin cobro; no se acreditan créditos:", session.id);
+    return;
+  }
   const { userId, productType, credits } = session.metadata ?? {};
   if (!userId || !productType || !credits) {
     console.error("[Stripe] Metadata incompleta:", session.metadata);

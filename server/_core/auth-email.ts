@@ -8,29 +8,52 @@ import { sdk } from "./sdk";
 import * as db from "../db";
 import { getDb } from "../db";
 import bcrypt from "bcryptjs";
+import { logSecurityEvent } from "./security";
 
 export const emailAuthRouter = Router();
 
 // ── POST /api/auth/email/login-password — LOGIN con contraseña (profesionales) ─
-emailAuthRouter.post("/login-password", async (req: Request, res: Response) => {
-  const { email, password } = req.body as { email?: string; password?: string };
+/**
+ * Bloqueo por cuenta: el límite por conexión no frena a quien prueba
+ * contraseñas desde muchas IP. Tras 5 fallos en 15 minutos la cuenta no acepta
+ * contraseña durante 15 minutos (el acceso con código sigue disponible).
+ */
+const MAX_PASSWORD_FAILURES = 5;
+const passwordFailures = new Map<string, { count: number; until: number; resetAt: number }>();
 
-  if (!email?.trim() || !password) {
+emailAuthRouter.post("/login-password", async (req: Request, res: Response) => {
+  const { email, password } = (req.body ?? {}) as { email?: unknown; password?: unknown };
+
+  if (typeof email !== "string" || typeof password !== "string" || !email.trim() || !password) {
     return res.status(400).json({ error: "Email y contraseña son requeridos" });
   }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  if (email.length > 320 || password.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return res.status(400).json({ error: "Email inválido" });
   }
 
-  const user = await db.getUserByEmail(email.toLowerCase().trim());
+  const correo = email.toLowerCase().trim();
+  const ahora = Date.now();
+  const estado = passwordFailures.get(correo);
+  if (estado && ahora < estado.until) {
+    logSecurityEvent("login_locked", { req, email: correo });
+    return res.status(429).json({ error: "Demasiados intentos con esta cuenta. Espera 15 minutos o entra con un código por correo." });
+  }
+
+  const user = await db.getUserByEmail(correo);
 
   // Timing-safe: always run compare to prevent user enumeration
   const hash = user?.password ?? "$2b$10$invalidhashpaddingtomatchtime00000000000000000000";
   const valid = await bcrypt.compare(password, hash);
 
   if (!user || !user.password || !valid) {
+    const vigente = estado && ahora < estado.resetAt ? estado : { count: 0, until: 0, resetAt: ahora + 15 * 60 * 1000 };
+    vigente.count += 1;
+    if (vigente.count >= MAX_PASSWORD_FAILURES) vigente.until = ahora + 15 * 60 * 1000;
+    passwordFailures.set(correo, vigente);
+    logSecurityEvent(vigente.count >= MAX_PASSWORD_FAILURES ? "login_locked" : "login_failed", { req, email: correo, detail: `fallo ${vigente.count}` });
     return res.status(401).json({ error: "Credenciales incorrectas" });
   }
+  passwordFailures.delete(correo);
 
   const openId = user.openId as string;
   const fullName = (user.name as string) ?? "";
@@ -228,6 +251,7 @@ emailAuthRouter.post("/verify-otp", async (req: Request, res: Response) => {
     const intento = otpFailures.get(email.toLowerCase().trim());
     const fallos = intento && ahora < intento.resetAt ? intento.count + 1 : 1;
     otpFailures.set(email.toLowerCase().trim(), { count: fallos, resetAt: intento && ahora < intento.resetAt ? intento.resetAt : ahora + 10 * 60 * 1000 });
+    logSecurityEvent(fallos >= MAX_OTP_FAILURES ? "otp_locked" : "otp_failed", { req, email: email.toLowerCase().trim(), detail: `fallo ${fallos}` });
     if (fallos >= MAX_OTP_FAILURES) {
       otpFailures.delete(email.toLowerCase().trim());
       await new Promise<void>((resolve) => {
@@ -272,7 +296,6 @@ emailAuthRouter.post("/verify-otp", async (req: Request, res: Response) => {
     loginMethod: "email",
     lastSignedIn: new Date(),
   });
-  console.log("[Email OTP] upsertUser completed for:", email);
 
   // Datos del registro (solo vienen en el alta): se guardan una vez.
   if (otp.birthDate || otp.acceptedTerms) {
@@ -299,7 +322,6 @@ emailAuthRouter.post("/verify-otp", async (req: Request, res: Response) => {
       (err: any, results: any) => resolve(Array.isArray(results) ? results[0] ?? null : null)
     );
   });
-  console.log("[Email OTP] SELECT by email result:", userByEmail ? `found id=${userByEmail.id} openId=${userByEmail.openId}` : "NOT FOUND BY EMAIL EITHER");
 
   const dbClient = (dbConn as any).$client;
   const selectUser = () => new Promise<any>((resolve) => {
@@ -309,13 +331,10 @@ emailAuthRouter.post("/verify-otp", async (req: Request, res: Response) => {
       (err: any, results: any) => resolve(Array.isArray(results) ? results[0] ?? null : null)
     );
   });
-  console.log("[Email OTP] Searching for openId:", openId, "email:", email);
   let dbUser = await selectUser();
-  console.log("[Email OTP] First SELECT result:", dbUser ? `found id=${dbUser.id}` : "NOT FOUND", "openId:", openId);
   if (!dbUser) {
     await new Promise(r => setTimeout(r, 1500));
     dbUser = await selectUser();
-    console.log("[Email OTP] Retry SELECT result:", dbUser ? `found id=${dbUser.id}` : "STILL NOT FOUND");
   }
   if (!dbUser) {
     // Último intento: buscar por email (el usuario puede tener openId diferente)
@@ -327,7 +346,6 @@ emailAuthRouter.post("/verify-otp", async (req: Request, res: Response) => {
       );
     });
     if (dbUser) {
-      console.log("[Email OTP] Found user by email fallback, id:", dbUser.id);
       // Actualizar openId para futuros logins por email
       await new Promise<void>((resolve) => {
         client.execute(

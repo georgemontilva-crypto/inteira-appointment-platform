@@ -1,3 +1,5 @@
+import SecurityPanel from "@/components/admin/SecurityPanel";
+import { safeHref } from "@/lib/safeUrl";
 import BrandLoader from "@/components/BrandLoader";
 import LegacyDocCopies from "@/components/admin/LegacyDocCopies";
 import StorageMigration from "@/components/admin/StorageMigration";
@@ -382,8 +384,8 @@ export default function AdminDashboard() {
   // Colaboradora: admin con panel completo salvo planes/precios y gestión de roles.
   const isLimitedAdmin = (user as any)?.adminScope === "no_finance";
   const isFullAdmin = user?.role === "admin" && !isLimitedAdmin;
-  type AdminTab = "overview" | "usuarios" | "profesionales" | "activos" | "consultorios" | "citas" | "contenido" | "planes" | "codigos" | "retiros" | "herramientas";
-  const ADMIN_TABS: AdminTab[] = ["overview", "usuarios", "profesionales", "activos", "consultorios", "citas", "contenido", "planes", "codigos", "retiros", "herramientas"];
+  type AdminTab = "overview" | "usuarios" | "profesionales" | "activos" | "consultorios" | "citas" | "contenido" | "planes" | "codigos" | "retiros" | "herramientas" | "seguridad";
+  const ADMIN_TABS: AdminTab[] = ["overview", "usuarios", "profesionales", "activos", "consultorios", "citas", "contenido", "planes", "codigos", "retiros", "herramientas", "seguridad"];
   // La pestaña vive en la dirección (/admin#retiros): las notificaciones
   // enlazan así y antes solo #consultorios abría la suya; además al recargar
   // se volvía siempre al resumen.
@@ -858,6 +860,7 @@ export default function AdminDashboard() {
               { key: "codigos",       label: "Códigos",               icon: <Tag className="w-4 h-4" /> },
               { key: "retiros",       label: "Retiros",               icon: <CreditCard className="w-4 h-4" /> },
               { key: "herramientas",  label: "Herramientas",          icon: <Wrench className="w-4 h-4" /> },
+              ...(isFullAdmin ? [{ key: "seguridad" as const, label: "Seguridad", icon: <Shield className="w-4 h-4" /> }] : []),
             ] as const).map((tab) => (
               <button
                 key={tab.key}
@@ -2517,7 +2520,7 @@ export default function AdminDashboard() {
                               </span>
                             )}
                             {pro.licenseDocument && esEnlaceDoc(pro.licenseDocument) && (
-                              <a href={pro.licenseDocument} target="_blank" rel="noopener noreferrer"
+                              <a href={safeHref(pro.licenseDocument)} target="_blank" rel="noopener noreferrer"
                                 className="flex items-center gap-1 text-xs text-primary border border-primary/30 rounded-lg px-2 py-1 hover:bg-primary/5">
                                 <FileText className="w-3 h-3" />
                                 Cédula profesional
@@ -2525,7 +2528,7 @@ export default function AdminDashboard() {
                               </a>
                             )}
                             {pro.identityDocUrl && esEnlaceDoc(pro.identityDocUrl) && (
-                              <a href={pro.identityDocUrl} target="_blank" rel="noopener noreferrer"
+                              <a href={safeHref(pro.identityDocUrl)} target="_blank" rel="noopener noreferrer"
                                 className="flex items-center gap-1 text-xs text-primary border border-primary/30 rounded-lg px-2 py-1 hover:bg-primary/5">
                                 <FileText className="w-3 h-3" />
                                 Identificación oficial
@@ -2533,7 +2536,7 @@ export default function AdminDashboard() {
                               </a>
                             )}
                             {pro.certifications && pro.certifications.startsWith("http") && (
-                              <a href={pro.certifications} target="_blank" rel="noopener noreferrer"
+                              <a href={safeHref(pro.certifications)} target="_blank" rel="noopener noreferrer"
                                 className="flex items-center gap-1 text-xs text-primary border border-primary/30 rounded-lg px-2 py-1 hover:bg-primary/5">
                                 <FileText className="w-3 h-3" />
                                 Certificaciones
@@ -2826,7 +2829,7 @@ export default function AdminDashboard() {
                             /\.(jpg|jpeg|png|gif|webp)$/i.test(proDocuments.licenseDocument) ? (
                               <img src={proDocuments.licenseDocument} alt="Cédula profesional" className="w-full rounded-xl border border-border object-contain max-h-64" />
                             ) : (
-                              <a href={proDocuments.licenseDocument} target="_blank" rel="noopener noreferrer"
+                              <a href={safeHref(proDocuments.licenseDocument)} target="_blank" rel="noopener noreferrer"
                                 className="flex items-center gap-2 text-sm text-primary hover:underline bg-primary/5 px-3 py-2.5 rounded-lg">
                                 <FileText className="w-4 h-4 flex-shrink-0" />
                                 Abrir cédula profesional (PDF)
@@ -2845,7 +2848,7 @@ export default function AdminDashboard() {
                             /\.(jpg|jpeg|png|gif|webp)$/i.test(proDocuments.identityDocUrl) ? (
                               <img src={proDocuments.identityDocUrl} alt="Identificación oficial" className="w-full rounded-xl border border-border object-contain max-h-64" />
                             ) : (
-                              <a href={proDocuments.identityDocUrl} target="_blank" rel="noopener noreferrer"
+                              <a href={safeHref(proDocuments.identityDocUrl)} target="_blank" rel="noopener noreferrer"
                                 className="flex items-center gap-2 text-sm text-primary hover:underline bg-primary/5 px-3 py-2.5 rounded-lg">
                                 <FileText className="w-4 h-4 flex-shrink-0" />
                                 Abrir identificación oficial (PDF)
@@ -2864,7 +2867,7 @@ export default function AdminDashboard() {
                             /\.(jpg|jpeg|png|gif|webp)$/i.test(proDocuments.certifications) ? (
                               <img src={proDocuments.certifications} alt="Certificaciones" className="w-full rounded-xl border border-border object-contain max-h-64" />
                             ) : (
-                              <a href={proDocuments.certifications} target="_blank" rel="noopener noreferrer"
+                              <a href={safeHref(proDocuments.certifications)} target="_blank" rel="noopener noreferrer"
                                 className="flex items-center gap-2 text-sm text-primary hover:underline bg-primary/5 px-3 py-2.5 rounded-lg">
                                 <FileText className="w-4 h-4 flex-shrink-0" />
                                 Abrir certificaciones (PDF)
@@ -2916,6 +2919,8 @@ export default function AdminDashboard() {
 
 
         {/* Tab: Herramientas */}
+        {activeTab === "seguridad" && isFullAdmin && <SecurityPanel />}
+
         {activeTab === "herramientas" && (
           <div className="space-y-6">
             <h2 className="text-xl font-bold" style={{ fontFamily: "Poppins, sans-serif" }}>
@@ -3347,7 +3352,7 @@ export default function AdminDashboard() {
                           <label className="text-[10px] text-muted-foreground font-medium">Comprobante (opcional)</label>
                           <input
                             type="file"
-                            accept="image/*,application/pdf"
+                            accept="image/jpeg,image/png,image/webp,application/pdf"
                             className="block w-full min-w-0 text-xs text-muted-foreground file:mr-2 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:bg-muted file:text-foreground hover:file:bg-muted/80 cursor-pointer"
                             onChange={async (e) => {
                               const file = e.target.files?.[0] ?? null;
@@ -3378,7 +3383,7 @@ export default function AdminDashboard() {
                                   withdrawalId: w.id,
                                   attachmentBase64: proof?.base64,
                                   attachmentName: proof?.name,
-                                  attachmentMimeType: proof?.mimeType,
+                                  attachmentMimeType: proof?.mimeType as "image/jpeg" | "image/png" | "image/webp" | "application/pdf" | undefined,
                                 });
                               }
                             }}

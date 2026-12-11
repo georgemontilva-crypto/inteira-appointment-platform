@@ -1,3 +1,4 @@
+import { safeHref } from "@/lib/safeUrl";
 import BrandLoader from "@/components/BrandLoader";
 import { ClinicPanel } from "@/components/ClinicPanel";
 import { CheckinDialog } from "@/components/CheckinDialog";
@@ -2130,7 +2131,7 @@ export default function ProfessionalDashboard() {
                         return (
                           <div key={i} className="flex items-center gap-2 px-3 py-2 rounded-xl border border-border bg-muted/40 text-sm">
                             <span className="text-base">{isPdf ? "📄" : "🖼️"}</span>
-                            <a href={url} target="_blank" rel="noopener noreferrer" className="flex-1 truncate text-primary hover:underline text-xs">
+                            <a href={safeHref(url)} target="_blank" rel="noopener noreferrer" className="flex-1 truncate text-primary hover:underline text-xs">
                               {fileName}
                             </a>
                             <button
@@ -2224,7 +2225,7 @@ export default function ProfessionalDashboard() {
                                 const fileName = url.split("/").pop() ?? `Documento ${i + 1}`;
                                 const isPdf = url.toLowerCase().includes(".pdf");
                                 return (
-                                  <a key={i} href={url} target="_blank" rel="noopener noreferrer"
+                                  <a key={i} href={safeHref(url)} target="_blank" rel="noopener noreferrer"
                                     className="flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-border bg-muted/40 text-xs text-primary hover:underline">
                                     <span>{isPdf ? "📄" : "🖼️"}</span>
                                     <span className="max-w-[140px] truncate">{fileName}</span>

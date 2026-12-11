@@ -49,6 +49,26 @@ const RESEND_API_KEY = process.env.RESEND_API_KEY;
 const FROM_EMAIL = process.env.FROM_EMAIL || "noreply@inteira.mx";
 const ENV_APP_URL = (process.env.APP_URL ?? "https://inteira.app").replace(/\/+$/, "");
 
+/**
+ * Los datos que escriben los usuarios (nombres, motivos, notas, datos de pago)
+ * se insertan en el HTML de los correos. Sin escapar, alguien podía llamarse
+ * `<a href="...">Haz clic aquí</a>` y meter un enlace falso en el correo que
+ * recibe otra persona. Todas las funciones escapan sus parámetros al entrar.
+ */
+function escHtml(v: string): string {
+  return v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+function escParams<T>(p: T): T {
+  if (!p || typeof p !== "object") return p;
+  const out: any = Array.isArray(p) ? [] : {};
+  for (const [k, v] of Object.entries(p as any)) out[k] = typeof v === "string" ? escHtml(v) : v;
+  return out;
+}
+/** El asunto es texto plano: se deshace el escapado para que no muestre "&amp;". */
+function unescHtml(v: string): string {
+  return v.replace(/&quot;/g, '"').replace(/&gt;/g, ">").replace(/&lt;/g, "<").replace(/&amp;/g, "&");
+}
+
 async function sendEmail(data: EmailData): Promise<boolean> {
   if (!RESEND_API_KEY) {
     console.log(`[Email] DEV MODE - Would send email to ${data.to}:`);
@@ -69,9 +89,9 @@ async function sendEmail(data: EmailData): Promise<boolean> {
         // Una dirección mal escrita en una lista (por ejemplo en ADMIN_EMAIL)
         // hacía que el proveedor rechazara el correo para todos.
         to: (Array.isArray(data.to) ? data.to : data.to.split(","))
-          .map((e) => e.trim())
+          .map((e) => unescHtml(e.trim()))
           .filter((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)),
-        subject: data.subject,
+        subject: unescHtml(data.subject),
         html: data.html,
         ...(data.attachments?.length ? { attachments: data.attachments } : {}),
       }),
@@ -211,6 +231,7 @@ export async function sendAppointmentConfirmation(params: {
   /** Si viene, la cita es presencial: se muestra dirección y código en vez de la sala. */
   presencial?: DatosPresencial | null;
 }): Promise<boolean> {
+  params = escParams(params);
   const { dateStr, timeStr } = formatDateTimeForEmail(params.appointmentDate, params.timezoneOffsetMinutes);
 
   const content = params.presencial
@@ -263,6 +284,7 @@ export async function sendAppointmentReminder(params: {
   hoursUntil: 24 | 1;
   timezoneOffsetMinutes: number;
 }): Promise<boolean> {
+  params = escParams(params);
   const { dateStr, timeStr } = formatDateTimeForEmail(params.appointmentDate, params.timezoneOffsetMinutes);
 
   const timeLabel = params.hoursUntil === 24 ? "mañana" : "en 1 hora";
@@ -296,6 +318,7 @@ export async function sendProfessionalApproval(params: {
   approved: boolean;
   rejectionReason?: string;
 }): Promise<boolean> {
+  params = escParams(params);
   const content = params.approved
     ? `
       <p>Hola <strong>${params.professionalName}</strong>,</p>
@@ -339,6 +362,7 @@ export async function sendAppointmentCancellation(params: {
   credits: number;
   timezoneOffsetMinutes: number;
 }): Promise<boolean> {
+  params = escParams(params);
   const { dateStr, timeStr } = formatDateTimeForEmail(params.appointmentDate, params.timezoneOffsetMinutes);
 
   const creditsLine = params.hasRefund
@@ -374,6 +398,7 @@ export async function sendAppointmentCancelledToProfessional(params: {
   canceledBy: "user" | "professional" | "admin";
   timezoneOffsetMinutes: number;
 }): Promise<boolean> {
+  params = escParams(params);
   const { dateStr, timeStr } = formatDateTimeForEmail(params.appointmentDate, params.timezoneOffsetMinutes);
 
   const canceledByLabel = params.canceledBy === "user"
@@ -408,6 +433,7 @@ export async function sendProfessionalEarningNotification(params: {
   netAmount: number;
   appointmentId: number;
 }): Promise<boolean> {
+  params = escParams(params);
   const content = `
     <p>Hola <strong>${params.professionalName}</strong>,</p>
     <p>Tu sesión ha sido marcada como completada. Se han acreditado <strong style="color:#10B981;">$${params.netAmount.toFixed(2)} MXN</strong> a tu wallet.</p>
@@ -433,6 +459,7 @@ export async function sendSubscriptionUpdate(params: {
   planName: string;
   status: "activated" | "canceled" | "renewed";
 }): Promise<boolean> {
+  params = escParams(params);
   const messages = {
     activated: {
       emoji: "🎉",
@@ -472,6 +499,7 @@ export async function sendOtpEmail(params: {
   firstName: string;
   code: string;
 }): Promise<boolean> {
+  params = escParams(params);
   const content = `
     <p>Hola <strong>${params.firstName}</strong>,</p>
     <p>Tu código de verificación para Inteira es:</p>
@@ -500,6 +528,7 @@ export async function sendProfessionalAppointmentConfirmation(params: {
   /** Si viene, la cita es presencial en su consultorio. */
   presencial?: DatosPresencial | null;
 }): Promise<boolean> {
+  params = escParams(params);
   const { dateStr, timeStr } = formatDateTimeForEmail(params.appointmentDate, params.timezoneOffsetMinutes);
 
   const content = `
@@ -532,6 +561,7 @@ export async function sendWelcomeEmail(params: {
   userEmail: string;
   userName: string;
 }): Promise<boolean> {
+  params = escParams(params);
   const content = `
     <p>Hola <strong>${params.userName}</strong>,</p>
     <p>¡Bienvenido a <strong>Inteira</strong>! Estamos muy contentos de tenerte aquí.</p>
@@ -571,6 +601,7 @@ export async function sendCreditsPurchaseConfirmation(params: {
   productType?: string;
   userId?: number;
 }): Promise<boolean> {
+  params = escParams(params);
   const fmt = (d: Date) =>
     d.toLocaleDateString("es-MX", { year: "numeric", month: "long", day: "numeric", timeZone: "America/Mexico_City" });
   const product = PRODUCT_LABELS[params.productType ?? ""];
@@ -608,6 +639,7 @@ export async function sendCreditsPurchaseConfirmation(params: {
 
 /** La persona canceló su membresía. */
 export async function sendMembershipCanceledEmail(params: { to: string; name: string; userId: number }): Promise<boolean> {
+  params = escParams(params);
   const content = `
     <p>Hola, <strong>${esc(params.name)}</strong>:</p>
     <p>Cancelaste tu membresía. Te vamos a extrañar.</p>
@@ -632,6 +664,7 @@ export async function sendMembershipExpiringEmail(params: {
   remaining: number;
   expiresAt: Date;
 }): Promise<boolean> {
+  params = escParams(params);
   const fecha = params.expiresAt.toLocaleDateString("es-MX", {
     year: "numeric", month: "long", day: "numeric", timeZone: "America/Mexico_City",
   });
@@ -659,6 +692,7 @@ export async function sendAdminNewUserRegistration(params: {
   userEmail: string;
   adminEmails: string[];
 }): Promise<boolean> {
+  params = escParams(params);
   const content = `
     <p>Hola,</p>
     <p>Un nuevo usuario se ha registrado en Inteira.</p>
@@ -691,6 +725,7 @@ export async function sendAppointmentReminder15min(params: {
   videoCallLink: string;
   timezoneOffsetMinutes: number;
 }): Promise<boolean> {
+  params = escParams(params);
   const { timeStr } = formatDateTimeForEmail(params.appointmentDate, params.timezoneOffsetMinutes);
 
   const content = `
@@ -718,6 +753,7 @@ export async function sendProfessionalReminder15min(params: {
   videoCallLink: string;
   timezoneOffsetMinutes: number;
 }): Promise<boolean> {
+  params = escParams(params);
   const { timeStr } = formatDateTimeForEmail(params.appointmentDate, params.timezoneOffsetMinutes);
 
   const content = `
@@ -742,6 +778,7 @@ export async function sendAdminNewProfessionalRequest(params: {
   professionalName: string;
   professionalEmail: string;
 }): Promise<boolean> {
+  params = escParams(params);
   const content = `
     <p>Hola,</p>
     <p>El usuario <strong>${params.professionalName}</strong> (${params.professionalEmail}) ha enviado una solicitud para registrarse como profesional en Inteira.</p>
@@ -766,6 +803,7 @@ export async function sendCreditsDebitedEmail(params: {
   credits: number;
   appointmentDate: Date;
 }): Promise<boolean> {
+  params = escParams(params);
   const dateStr = params.appointmentDate.toLocaleDateString("es-MX", {
     weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: "America/Mexico_City",
   });
@@ -796,6 +834,7 @@ export async function sendWithdrawalRequestEmail(params: {
   paymentDetails: string;
   notes?: string;
 }): Promise<boolean> {
+  params = escParams(params);
   const methodLabels: Record<string, string> = {
     clabe: "CLABE (transferencia bancaria)",
     binance: "Binance Pay",
@@ -830,6 +869,7 @@ export async function sendWithdrawalRejectedEmail(params: {
   amount: number;
   adminNote?: string;
 }): Promise<boolean> {
+  params = escParams(params);
   const content = `
     <p>Hola <strong>${params.professionalName}</strong>,</p>
     <p>Tu solicitud de retiro de <strong>$${params.amount.toLocaleString("es-MX")} MXN</strong> no pudo ser procesada en esta ocasión.</p>
@@ -856,6 +896,7 @@ export async function sendWithdrawalReceivedEmail(params: {
   paymentMethod: string;
   paymentDetails: string;
 }): Promise<boolean> {
+  params = escParams(params);
   const methodLabels: Record<string, string> = {
     clabe: "CLABE (transferencia bancaria)",
     binance: "Binance Pay",
@@ -889,6 +930,7 @@ export async function sendWithdrawalPaidEmail(params: {
   paymentMethod: string;
   attachment?: { base64: string; name: string; mimeType: string };
 }): Promise<boolean> {
+  params = escParams(params);
   const methodLabels: Record<string, string> = {
     clabe: "CLABE (transferencia bancaria)",
     binance: "Binance Pay",
@@ -922,6 +964,7 @@ export async function sendProfessionalRevocationEmail(params: {
   professionalName: string;
   reason: string;
 }): Promise<boolean> {
+  params = escParams(params);
   const content = `
     <p>Hola <strong>${params.professionalName}</strong>,</p>
     <p>Te informamos que tu acceso como profesional en Inteira ha sido <strong>revocado</strong>.</p>
@@ -944,6 +987,7 @@ export async function sendProfessionalApplicationReceived(params: {
   professionalEmail: string;
   professionalName: string;
 }): Promise<boolean> {
+  params = escParams(params);
   const content = `
     <p>Hola <strong>${params.professionalName}</strong>,</p>
     <p>Hemos recibido tu solicitud para unirte a <strong>Inteira</strong> como especialista. Nuestro equipo la revisará en los próximos días hábiles.</p>
@@ -1004,6 +1048,7 @@ function policyEmail(p: PolicyBase, type: string, subject: string, paragraphs: s
 
 /** El asesor no se presentó → correo al cliente con su reintegro. */
 export function sendProfessionalNoShowToClient(p: PolicyBase & { refunded: number; expiresAt: Date | null }) {
+  p = escParams(p);
   const { dateStr, timeStr } = when(p);
   return policyEmail(p, "professional_no_show_client", "Tu especialista no se conectó — reintegramos tus créditos", [
     `El profesional no se conectó a tu cita del ${dateStr} a las ${timeStr}. Reintegramos <strong>${p.refunded} créditos</strong> a tu cuenta.`,
@@ -1013,6 +1058,7 @@ export function sendProfessionalNoShowToClient(p: PolicyBase & { refunded: numbe
 
 /** El asesor no se presentó → correo al asesor con el cargo. */
 export function sendProfessionalNoShowToProfessional(p: PolicyBase & { clientName: string; charged: number; pending: number; bothAbsent?: boolean }) {
+  p = escParams(p);
   const { dateStr, timeStr } = when(p);
   return policyEmail(p, "professional_no_show_professional", "Registramos que no te conectaste a una cita", [
     `Registramos que no te conectaste a la cita con ${esc(p.clientName)} del ${dateStr} a las ${timeStr}. Se descontaron $${PROFESSIONAL_PENALTY_MXN} MXN de tu wallet.${pendingLine(p.pending, (m) => `Quedó un pago pendiente de ${m}.`)}`,
@@ -1023,6 +1069,7 @@ export function sendProfessionalNoShowToProfessional(p: PolicyBase & { clientNam
 
 /** El asesor canceló con menos de 4 horas → correo al cliente. */
 export function sendProfessionalLateCancelToClient(p: PolicyBase & { professionalName: string; refunded: number; expiresAt: Date | null }) {
+  p = escParams(p);
   const { dateStr, timeStr } = when(p);
   return policyEmail(p, "professional_late_cancel_client", `Tu cita con ${p.professionalName} fue cancelada`, [
     `${esc(p.professionalName)} canceló tu cita del ${dateStr} a las ${timeStr}. Reintegramos <strong>${p.refunded} créditos</strong> a tu cuenta.`,
@@ -1032,6 +1079,7 @@ export function sendProfessionalLateCancelToClient(p: PolicyBase & { professiona
 
 /** El asesor canceló con menos de 4 horas → confirmación del cargo al asesor. */
 export function sendProfessionalLateCancelToProfessional(p: PolicyBase & { clientName: string; charged: number; pending: number }) {
+  p = escParams(p);
   const { dateStr, timeStr } = when(p);
   return policyEmail(p, "professional_late_cancel_professional", "Confirmación de cargo por cancelación", [
     `Cancelaste la cita con ${esc(p.clientName)} del ${dateStr} a las ${timeStr} faltando menos de 4 horas. Se descontaron $${PROFESSIONAL_PENALTY_MXN} MXN de tu wallet.${pendingLine(p.pending, (m) => `Quedó un pago pendiente de ${m}.`)}`,
@@ -1041,6 +1089,7 @@ export function sendProfessionalLateCancelToProfessional(p: PolicyBase & { clien
 
 /** El cliente no se presentó → correo al cliente. */
 export function sendClientNoShowToClient(p: PolicyBase) {
+  p = escParams(p);
   const { dateStr, timeStr } = when(p);
   return policyEmail(p, "client_no_show_client", "No registramos tu conexión a la cita", [
     `No registramos tu conexión a la cita del ${dateStr} a las ${timeStr}. La sesión se cerró y se aplicó la política de no-show.`,
@@ -1050,6 +1099,7 @@ export function sendClientNoShowToClient(p: PolicyBase) {
 
 /** El cliente no se presentó → correo al asesor. */
 export function sendClientNoShowToProfessional(p: PolicyBase & { clientName: string }) {
+  p = escParams(p);
   const { dateStr, timeStr } = when(p);
   return policyEmail(p, "client_no_show_professional", `${p.clientName} no se conectó a la cita`, [
     `${esc(p.clientName)} no se conectó a la cita del ${dateStr} a las ${timeStr}. La sesión se cerró y el pago se procesará conforme a la política de no-show.`,
@@ -1058,6 +1108,7 @@ export function sendClientNoShowToProfessional(p: PolicyBase & { clientName: str
 
 /** El cliente canceló con menos de 4 horas → correo al cliente. */
 export function sendClientLateCancelToClient(p: PolicyBase & { charged: number; refunded: number; expiresAt: Date | null; pending?: number }) {
+  p = escParams(p);
   return policyEmail(p, "client_late_cancel_client", "Cancelaste tu cita con menos de 4 horas", [
     `Por cancelar faltando menos de 4 horas, se descontaron $${p.charged} MXN de tu wallet y reintegramos <strong>${p.refunded} créditos</strong>.`,
     ...(p.refunded > 0 ? [`Puedes usarlos durante los ${REFUND_CREDIT_DAYS} días posteriores a este reembolso, hasta el ${expiryText(p.expiresAt, p.timezoneOffsetMinutes)}.`] : []),
@@ -1067,6 +1118,7 @@ export function sendClientLateCancelToClient(p: PolicyBase & { charged: number; 
 
 /** El cliente canceló con menos de 4 horas → correo al asesor. */
 export function sendClientLateCancelToProfessional(p: PolicyBase & { clientName: string; credited: number }) {
+  p = escParams(p);
   const { dateStr, timeStr } = when(p);
   return policyEmail(p, "client_late_cancel_professional", `${p.clientName} canceló la cita`, [
     `${esc(p.clientName)} canceló la cita del ${dateStr} a las ${timeStr}, faltando menos de 4 horas. La cancelación quedó registrada en tu historial.`,
@@ -1076,6 +1128,7 @@ export function sendClientLateCancelToProfessional(p: PolicyBase & { clientName:
 
 /** Saldo insuficiente del asesor: queda un pago pendiente. */
 export function sendPendingChargeNotice(p: PolicyBase & { pending: number; reason: string }) {
+  p = escParams(p);
   const { dateStr, timeStr } = when(p);
   return policyEmail(p, "pending_charge", "Tienes un pago pendiente en Inteira", [
     `No había saldo suficiente en tu wallet. Tienes un pago pendiente de <strong>$${p.pending} MXN</strong>.`,
@@ -1086,6 +1139,7 @@ export function sendPendingChargeNotice(p: PolicyBase & { pending: number; reaso
 
 /** El saldo del asesor ya alcanza el mínimo de cobro. */
 export function sendWithdrawalAvailableEmail(p: { to: string; name: string; userId: number }) {
+  p = escParams(p);
   const content = `
     <p>Hola, <strong>${esc(p.name)}</strong>:</p>
     <p>Si tu saldo disponible es de $${MIN_WITHDRAWAL_MXN} MXN o más, puedes solicitar el cobro desde la plataforma. La opción para solicitarlo estará disponible los lunes.</p>

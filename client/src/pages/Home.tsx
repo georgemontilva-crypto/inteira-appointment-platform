@@ -1,3 +1,4 @@
+import { safeHref } from "@/lib/safeUrl";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { useState, useEffect } from "react";
 import { toast } from "sonner";
@@ -383,7 +384,7 @@ export default function Home() {
           <h2 className="text-lg font-semibold text-[#3d4a3a] mb-4">Próximos Eventos</h2>
           <div className="relative rounded-2xl overflow-hidden">
             {eventBanners[activeEventIndex]?.linkUrl ? (
-              <a href={eventBanners[activeEventIndex].linkUrl!} target="_blank" rel="noopener noreferrer">
+              <a href={safeHref(eventBanners[activeEventIndex].linkUrl)} target="_blank" rel="noopener noreferrer">
                 <img
                   src={eventBanners[activeEventIndex].imageUrl}
                   alt={eventBanners[activeEventIndex].title ?? "Próximo evento"}

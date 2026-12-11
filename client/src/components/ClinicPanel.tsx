@@ -1,3 +1,4 @@
+import { safeHref } from "@/lib/safeUrl";
 import { useEffect, useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { uploadFile } from "@/lib/upload";
@@ -193,7 +194,7 @@ export function ClinicPanel() {
               </div>
               {consultorio.mapsUrl && (
                 <a
-                  href={consultorio.mapsUrl}
+                  href={safeHref(consultorio.mapsUrl)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 text-xs text-primary hover:underline"

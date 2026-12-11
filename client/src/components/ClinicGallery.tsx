@@ -1,3 +1,4 @@
+import { safeHref } from "@/lib/safeUrl";
 import { useEffect, useState } from "react";
 import {
   Carousel,
@@ -114,7 +115,7 @@ export function ClinicGallery({ clinic, modalityLabel }: { clinic: ClinicPublic;
         </div>
         {clinic.mapsUrl && (
           <Button asChild variant="outline" className="w-full h-11">
-            <a href={clinic.mapsUrl} target="_blank" rel="noopener noreferrer">
+            <a href={safeHref(clinic.mapsUrl)} target="_blank" rel="noopener noreferrer">
               <Navigation className="w-4 h-4 mr-2" />
               Cómo llegar
             </a>
